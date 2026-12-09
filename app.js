@@ -511,11 +511,29 @@ function escapeHtml(s) {
 function uuid() {
   return (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : ('id-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8));
 }
-function showToast(msg, isError) {
+// Avviso in basso. Resta almeno 5 secondi (di piu' se il testo e' lungo, al massimo 10).
+// Con un'azione (annulla) mostra il pulsante accanto al testo.
+let toastTimer = null;
+function showToast(msg, isError, annulla) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.className = 'toast ' + (isError ? 'toast-error' : 'toast-ok') + ' toast-visible';
-  setTimeout(() => t.classList.remove('toast-visible'), 2500);
+  t.textContent = '';
+  const testo = document.createElement('span');
+  testo.textContent = msg;
+  t.appendChild(testo);
+  if (typeof annulla === 'function') {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'toast-azione';
+    b.textContent = 'Annulla';
+    b.addEventListener('click', function () {
+      t.classList.remove('toast-visible');
+      annulla();
+    }, { once: true });
+    t.appendChild(b);
+  }
+  t.className = 'toast ' + (isError ? 'toast-error' : 'toast-ok') + (annulla ? ' toast-con-azione' : '') + ' toast-visible';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('toast-visible'), Math.min(10000, 5000 + msg.length * 40));
 }
 
 // Migrazione al sistema portafoglio + cassaforte (22/11/2026). Gira una volta per versione;
@@ -584,12 +602,40 @@ function localISO(d) {
   return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 }
 // Senza argomento apre il popup vuoto; con un movimento lo apre per correggerlo.
+// Le 4 categorie più usate negli ultimi 120 giorni (spese registrate a mano), poi le variabili.
+function categorieRapide() {
+  const limite = Date.now() - 120 * 86400000;
+  const conta = {};
+  for (const m of activeOnly(loadMovements())) {
+    if (m.isRecurring || m.recurringId || !getCategory(m.category)) continue;
+    if (new Date(m.date).getTime() < limite) continue;
+    conta[m.category] = (conta[m.category] || 0) + 1;
+  }
+  const ids = Object.keys(conta).sort((a, b) => conta[b] - conta[a]);
+  for (const c of CATEGORIES) if (c.group === 'variabile' && !ids.includes(c.id)) ids.push(c.id);
+  return ids.slice(0, 4);
+}
+function disegnaCategorieRapide() {
+  const box = document.getElementById('add-cat-rapide');
+  const scelta = document.getElementById('add-category').value;
+  box.innerHTML = categorieRapide().map(id => {
+    const c = getCategory(id);
+    return '<button type="button" class="cat-pillola" data-cat="' + id + '" aria-pressed="' + (id === scelta) + '">' +
+      '<span class="cat-dot" style="background:' + c.color + '"></span>' + escapeHtml(c.name) + '</button>';
+  }).join('');
+}
+function segnaCategoriaRapida() {
+  const scelta = document.getElementById('add-category').value;
+  document.querySelectorAll('#add-cat-rapide .cat-pillola').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cat === scelta)));
+}
+
 function openAddModal(mov) {
   const modifica = !!(mov && mov.id);
   editingMovementId = modifica ? mov.id : null;
   document.getElementById('add-title').textContent = modifica ? 'Correggi spesa' : 'Aggiungi spesa';
   document.getElementById('add-submit').textContent = modifica ? 'Salva modifiche' : 'Salva spesa';
   document.getElementById('open-split-btn').classList.toggle('hidden', modifica);
+  document.getElementById('delete-add').classList.toggle('hidden', !modifica);
   document.getElementById('add-date').value = modifica ? localISO(new Date(mov.date)) : todayISO();
   if (modifica) {
     document.getElementById('add-amount').value = mov.amount;
@@ -597,6 +643,8 @@ function openAddModal(mov) {
     document.getElementById('add-note').value = mov.note || '';
     document.getElementById('add-method').value = ['contanti', 'carta', 'bonifico'].includes(mov.method) ? mov.method : '';
   }
+  document.getElementById('coda-open-btn').classList.toggle('hidden', modifica);
+  disegnaCategorieRapide();
   document.getElementById('add-modal').classList.remove('hidden');
   setTimeout(() => document.getElementById('add-amount').focus(), 100);
 }
@@ -607,11 +655,42 @@ function closeAddModal() {
   document.getElementById('add-title').textContent = 'Aggiungi spesa';
   document.getElementById('add-submit').textContent = 'Salva spesa';
   document.getElementById('open-split-btn').classList.remove('hidden');
+  document.getElementById('coda-open-btn').classList.remove('hidden');
+  document.getElementById('delete-add').classList.add('hidden');
+  segnaCategoriaRapida();
+}
+
+// Cambia i movimenti, li salva e aggiorna le schermate. Serve anche ad annullare.
+function cambiaMovimenti(cambia, erroreTesto) {
+  const ok = saveMovements(cambia(loadMovements()));
+  if (!ok) { showToast(erroreTesto || 'Modifica non salvata. Riprova.', true); return false; }
+  cachedMovements = filterMovementsByMonth(currentMonth);
+  renderMonth();
+  renderMovements();
+  return true;
+}
+function rimettiMovimento(prima) {
+  cambiaMovimenti(movs => movs.map(m => m.id === prima.id ? Object.assign({}, prima, { _modTs: Date.now() }) : m));
+  showToast('Fatto: è tornata come prima');
+}
+function togliMovimenti(ids) {
+  return movs => movs.map(m => ids.includes(m.id) ? Object.assign({}, m, { _deleted: true, _modTs: Date.now() }) : m);
 }
 
 function bindAdd() {
   document.getElementById('top-add-btn').addEventListener('click', function () { openAddModal(); });
   document.getElementById('cancel-add').addEventListener('click', closeAddModal);
+  // Una pillola sceglie la categoria; la tendina resta per tutte le altre.
+  document.getElementById('add-cat-rapide').addEventListener('click', function (e) {
+    const b = e.target.closest('.cat-pillola');
+    if (!b) return;
+    document.getElementById('add-category').value = b.dataset.cat;
+    segnaCategoriaRapida();
+  });
+  document.getElementById('add-category').addEventListener('change', segnaCategoriaRapida);
+  // «Lascia una nota o una foto»: coda.js apre «Da processare», poi questo popup si chiude.
+  // Prima si apre e poi si chiude: cosi' il passo nella storia resta uno e il tasto indietro non esce dall'app.
+  document.getElementById('coda-open-btn').addEventListener('click', function () { setTimeout(closeAddModal, 0); });
 
   document.getElementById('add-form').addEventListener('submit', function (e) {
     e.preventDefault();
@@ -624,6 +703,8 @@ function bindAdd() {
     if (!(amount > 0)) { showToast('Inserisci un importo maggiore di zero.', true); return; }
     let movs = loadMovements();
     const correzione = !!editingMovementId;
+    const prima = correzione ? movs.find(m => m.id === editingMovementId) : null;
+    let nuovoId = null;
     if (correzione) {
       // Correzione: cambia solo i campi del popup e tiene gli altri (fissa, rata, scadenza, origine).
       const id = editingMovementId;
@@ -645,6 +726,7 @@ function bindAdd() {
         _modTs: Date.now()
       };
       if (method) nuova.method = method;
+      nuovoId = nuova.id;
       movs.push(nuova);
     }
     const ok = saveMovements(movs);
@@ -656,7 +738,18 @@ function bindAdd() {
     cachedMovements = filterMovementsByMonth(currentMonth);
     renderMonth();
     renderMovements();
-    showToast(correzione ? 'Spesa corretta' : 'Spesa salvata');
+    if (correzione) showToast('Spesa corretta', false, prima ? () => rimettiMovimento(prima) : null);
+    else showToast('Spesa salvata', false, () => { if (cambiaMovimenti(togliMovimenti([nuovoId]))) showToast('Spesa tolta'); });
+  });
+
+  // Elimina dentro «Correggi spesa», con Annulla nell'avviso al posto della conferma.
+  document.getElementById('delete-add').addEventListener('click', function () {
+    const id = editingMovementId;
+    const prima = id && loadMovements().find(m => m.id === id);
+    if (!prima) return;
+    if (!cambiaMovimenti(togliMovimenti([id]), 'Spesa non eliminata. Riprova.')) return;
+    closeAddModal();
+    showToast('Spesa da ' + fmtEUR(prima.amount) + ' € eliminata', false, () => rimettiMovimento(prima));
   });
 }
 
@@ -671,7 +764,7 @@ function bindSplit() {
   document.getElementById('open-split-btn').addEventListener('click', function () {
     const date = document.getElementById('add-date').value || todayISO();
     const note = document.getElementById('add-note').value.trim();
-    splitHeader.innerHTML = '<div><strong>Data:</strong> ' + escapeHtml(date) + '</div>' +
+    splitHeader.innerHTML = '<div><strong>Data:</strong> ' + escapeHtml(fmtGiorno(date)) + '</div>' +
       '<div><strong>Nota:</strong> ' + (note ? escapeHtml(note) : '<em>nessuna</em>') + '</div>';
     splitRowsContainer.innerHTML = '';
     addSplitRow(); addSplitRow();
@@ -721,9 +814,11 @@ function bindSplit() {
     const splitGroupId = uuid();
     const movs = loadMovements();
     const nowTs = Date.now();
+    const nuoviId = [];
     for (const row of data) {
+      nuoviId.push(uuid());
       movs.push({
-        id: uuid(),
+        id: nuoviId[nuoviId.length - 1],
         date: dateFromISO(dateStr).toISOString(),
         amount: row.amount,
         category: row.category,
@@ -745,7 +840,7 @@ function bindSplit() {
     cachedMovements = filterMovementsByMonth(currentMonth);
     renderMonth();
     renderMovements();
-    showToast('Suddivisione salvata (' + data.length + ' righe)');
+    showToast('Suddivisione salvata (' + data.length + ' righe)', false, () => { if (cambiaMovimenti(togliMovimenti(nuoviId))) showToast('Suddivisione tolta'); });
   });
 }
 
@@ -803,6 +898,8 @@ function updateMonthNavState() {
 // Aggiorna le viste legate al mese scelto (movimenti, diagnosi) e la schermata principale.
 function renderMonth() {
   document.getElementById('month-label').textContent = monthLabel(currentMonth);
+  const altroMese = monthKey(currentMonth) !== monthKey(new Date());
+  document.querySelectorAll('.torna-mese').forEach(b => b.classList.toggle('hidden', !altroMese));
   updateMonthNavState();
   renderHome();
   renderDiagnosi();
@@ -826,8 +923,8 @@ function datiCalcolo() {
 
 function fmtGiorno(key) {
   if (!key) return '';
-  const [y, m, d] = key.split('-');
-  return d + '/' + m + '/' + y;
+  const [y, m, d] = key.slice(0, 10).split('-').map(Number);
+  return d + ' ' + MESI_LUNGHI[m - 1] + (y !== new Date().getFullYear() ? ' ' + y : '');
 }
 function euro(n) { return (n < 0 ? '-' : '') + fmtEUR(Math.abs(n)) + ' €'; }
 function conSegno(n) { return (n >= 0 ? '+' : '-') + fmtEUR(Math.abs(n)) + ' €'; }
@@ -839,21 +936,6 @@ function riquadro(titolo, corpo) {
   return '<div class="quadro-box"><div class="quadro-title">' + escapeHtml(titolo) + '</div>' + corpo + '</div>';
 }
 function righe(list) { return '<div class="quadro-rows">' + list.join('') + '</div>'; }
-
-function barra(id, speso, budget) {
-  const c = getCategory(id) || { name: id, color: '#78716c' };
-  const pct = budget > 0 ? Math.min(speso / budget * 100, 100) : 0;
-  const stato = budget > 0 && speso >= budget ? 'cat-over' : (budget > 0 && speso >= budget * 0.8 ? 'cat-warn' : '');
-  return '<div class="cat-row ' + stato + '">' +
-    '<div class="cat-row-head">' +
-    '<span class="cat-dot" style="background:' + c.color + '"></span>' +
-    '<span class="cat-name">' + escapeHtml(c.name) + '</span>' +
-    '<span class="cat-amount">' + (budget - speso >= 0 ? 'restano ' + fmtEUR(budget - speso) : 'oltre di ' + fmtEUR(speso - budget)) + ' €</span>' +
-    '</div>' +
-    '<div class="cat-bar"><div class="cat-bar-fill ' + (stato === 'cat-over' ? 'bar-over' : stato === 'cat-warn' ? 'bar-giallo' : 'bar-ok') + '" style="width:' + pct + '%"></div></div>' +
-    '<div class="cat-stato ' + (stato === 'cat-over' ? 'st-over">Superato' : stato === 'cat-warn' ? 'st-giallo">Quasi al limite' : 'st-ok">In linea') + '</div>' +
-    '</div>';
-}
 
 function rigaScadenza(s) {
   const giorni = s.date ? Math.round((dateFromISO(s.date) - new Date(new Date().toDateString())) / 86400000) : null;
@@ -876,7 +958,7 @@ function htmlCassaforte(c) {
   r.push(c.libero >= 0
     ? rigaSoldi('= Libero', euro(c.libero), 'quadro-margin quadro-good')
     : rigaSoldi('= Mancano, li coprono le prossime entrate', fmtEUR(-c.libero) + ' €', 'quadro-margin quadro-arancio'));
-  let nota = 'Saldo del ' + giornoBreve(c.dataSaldo) + '.';
+  let nota = 'Saldo di Tinaba del ' + giornoBreve(c.dataSaldo) + (Math.abs(c.saldoTinaba - c.saldoDichiarato) >= 0.01 ? ', più i bonifici registrati dopo.' : '.');
   const r0 = (lsRead('settings', {}).risparmio || {});
   if (r0.mensile) nota += ' Il fondo emergenze cresce di ' + tondo(r0.mensile) + ' € al mese.';
   return righe(r) + '<p class="money-hint">' + escapeHtml(nota) + '</p>';
@@ -889,10 +971,11 @@ function round2(n) { return Math.round(n * 100) / 100; }
 const MESI_BREVI = ['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'];
 function totalePatrimonio(f) { return (+f.fineco || 0) + (+f.contanti || 0) + (+f.busta || 0) + (+f.tinaba || 0) + (+f.azioni || 0); }
 
-function graficoPatrimonio(mesi) {
+// larghezza: 600 nel riquadro largo, 320 nel dettaglio della Home, cosi' i testi restano leggibili anche in una colonna stretta.
+function graficoPatrimonio(mesi, larghezza) {
   // Due linee: i soldi che hai (continua) e il totale con i crediti netti (tratteggiata).
   // Conta la variazione da un mese all'altro, quindi l'asse parte vicino al minimo.
-  const W = 600, H = 200, top = 34, base = 160, sx = 28, n = mesi.length;
+  const W = larghezza || 600, H = 200, top = 34, base = 160, sx = 28, n = mesi.length;
   const vals = mesi.map(m => m.totale).concat(mesi.map(m => m.conCrediti));
   const minV = Math.min(...vals), maxV = Math.max(...vals);
   const pad = Math.max((maxV - minV) * 0.15, 100);
@@ -914,25 +997,25 @@ function graficoPatrimonio(mesi) {
       '<rect x="' + (X(i) - larg / 2) + '" y="0" width="' + larg + '" height="' + H + '" fill="transparent"/>' +
       '<circle class="pat-c2" cx="' + X(i) + '" cy="' + Y(m.conCrediti) + '" r="4"/>' +
       '<circle cx="' + X(i) + '" cy="' + Y(m.totale) + '" r="' + (ultimo ? 6 : 4.5) + '"/>' +
-      (ultimo ? '<text class="pat-val" x="' + X(i) + '" y="' + (Y(m.conCrediti) - 12) + '" text-anchor="' + anchor + '">' + escapeHtml(fmtEUR(Math.round(m.conCrediti)) + ' €') + '</text>' +
-        '<text class="pat-val" x="' + X(i) + '" y="' + (Y(m.totale) + 26) + '" text-anchor="' + anchor + '">' + escapeHtml(fmtEUR(Math.round(m.totale)) + ' €') + '</text>' : '') +
+      (ultimo ? '<text class="pat-val" x="' + X(i) + '" y="' + (Y(m.conCrediti) - 12) + '" text-anchor="' + anchor + '">' + escapeHtml(fmtEUR(m.conCrediti) + ' €') + '</text>' +
+        '<text class="pat-val" x="' + X(i) + '" y="' + (Y(m.totale) + 26) + '" text-anchor="' + anchor + '">' + escapeHtml(fmtEUR(m.totale) + ' €') + '</text>' : '') +
       (mostraMese ? '<text class="pat-mese" x="' + X(i) + '" y="' + (base + 30) + '" text-anchor="middle">' + escapeHtml(m.breve) + '</text>' : '') +
       '</g>';
   }).join('');
   return '<svg class="pat-grafico" viewBox="0 0 ' + W + ' ' + (H + 10) + '" role="img" aria-label="Patrimonio mese per mese, con e senza crediti">' +
     '<line class="pat-asse" x1="0" x2="' + W + '" y1="' + (base + 12) + '" y2="' + (base + 12) + '"/>' +
     linea('conCrediti', 'pat-linea pat-linea2') + linea('totale', 'pat-linea') + punti + '</svg>' +
-    '<div class="pat-legenda"><span><i class="pat-l1"></i>Soldi che hai</span><span><i class="pat-l2"></i>Con i crediti netti</span></div>';
+    '<div class="pat-legenda"><span><i class="pat-l1"></i>Soldi che hai</span><span><i class="pat-l2"></i>Più chi ti deve soldi, netto</span></div>';
 }
 
-function htmlPatrimonio() {
+// I numeri del patrimonio, usati dal riassunto in Home e dal dettaglio.
+function calcolaPatrimonio() {
   const dati = datiCalcolo();
   const st = (((dati.settings || {}).patrimonio || {}).storico || []).filter(f => f && f.data).slice().sort((a, b) => a.data.localeCompare(b.data));
-  if (!st.length) return '';
+  if (!st.length) return null;
   const f = st[st.length - 1];
   const tot = totalePatrimonio(f);
-  const oggi = todayISO();
-  const cr = BudgetCalcoli.crediti(dati, oggi);
+  const cr = BudgetCalcoli.crediti(dati, todayISO());
   const crNetto = cr.filter(c => !c.aParte).reduce((a, c) => a + c.netto, 0);
   const aParte = cr.filter(c => c.aParte && c.lordo > 0);
   // Liquidità: quello che puoi usare subito, senza fondo emergenze, azioni e crediti.
@@ -941,21 +1024,6 @@ function htmlPatrimonio() {
   const mesiFondo = rs.dal ? Math.max(0, (fy - +rs.dal.slice(0, 4)) * 12 + (fm - +rs.dal.slice(5, 7)) + 1) : 0;
   const fondo = (+rs.base || 0) + (+rs.mensile || 0) * mesiFondo;
   const liquidita = (+f.fineco || 0) + (+f.contanti || 0) + Math.max((+f.tinaba || 0) - fondo, 0);
-  const testa = '<div class="pat-liquidita"><span>Liquidità</span><strong>' + escapeHtml(fmtEUR(liquidita) + ' €') + '</strong>' +
-    '<p>Fineco, contanti e Tinaba oltre il fondo, al ' + escapeHtml(giornoBreve(f.data)) + '.</p></div>';
-  const r = [
-    rigaSoldi('Conto Fineco', fmtEUR(+f.fineco || 0) + ' €'),
-    rigaSoldi('Contanti', fmtEUR(+f.contanti || 0) + ' €'),
-    rigaSoldi('Busta dei tuoi sfizi', fmtEUR(+f.busta || 0) + ' €'),
-    rigaSoldi('Conto Tinaba (cassaforte e fondo emergenze)', fmtEUR(+f.tinaba || 0) + ' €'),
-    rigaSoldi('Azioni Fineco', fmtEUR(+f.azioni || 0) + ' €'),
-    rigaSoldi('= Soldi che hai', fmtEUR(tot) + ' €', 'quadro-margin')
-  ];
-  if (cr.length) {
-    r.push(rigaSoldi('+ Soldi che ti devono, netti', fmtEUR(crNetto) + ' €', 'riga-credito'));
-    r.push(rigaSoldi('= Patrimonio con i crediti', fmtEUR(tot + crNetto) + ' €', 'quadro-margin quadro-totale'));
-  }
-  for (const c of aParte) r.push(rigaSoldi('A parte, data incerta: ' + c.nome, fmtEUR(c.netto) + ' €', 'riga-aparte'));
   // Un punto per mese: l'ultima fotografia di ogni mese, al massimo gli ultimi 12.
   const perMese = {};
   for (const x of st) perMese[x.data.slice(0, 7)] = x;
@@ -966,13 +1034,38 @@ function htmlPatrimonio() {
     const c = BudgetCalcoli.crediti(dati, foto.data).filter(x => !x.aParte).reduce((a, x) => a + x.netto, 0);
     return { k, totale: t, conCrediti: t + c, breve: MESI_BREVI[m - 1] + ' ' + String(y).slice(2), etichetta: MESI_BREVI[m - 1] + ' ' + y };
   });
-  let confronto = '';
-  if (mesi.length >= 2) {
-    const d = mesi[mesi.length - 1].totale - mesi[mesi.length - 2].totale;
-    confronto = '<p class="pat-confronto ' + (d >= 0 ? 'st-ok' : 'st-over') + '">' + (d >= 0 ? 'In crescita: ' : 'In calo: ') + conSegno(d) + ' di soldi che hai rispetto al mese prima</p>';
+  const diff = mesi.length >= 2 ? mesi[mesi.length - 1].totale - mesi[mesi.length - 2].totale : null;
+  return { f, tot, cr, crNetto, aParte, liquidita, mesi, diff };
+}
+
+function htmlConfrontoPatrimonio(d) {
+  if (d === null) return '';
+  return '<p class="pat-confronto ' + (d >= 0 ? 'st-ok' : 'st-over') + '">' + (d >= 0 ? 'In crescita: ' : 'In calo: ') + conSegno(d) + ' rispetto al mese prima</p>';
+}
+
+// nudo: senza riquadro e senza la liquidità in testa, per il dettaglio della Home.
+function htmlPatrimonio(nudo) {
+  const P = calcolaPatrimonio();
+  if (!P) return '';
+  const { f, tot, cr, crNetto, aParte, liquidita, mesi } = P;
+  const testa = '<div class="pat-liquidita"><span>Liquidità</span><strong>' + escapeHtml(fmtEUR(liquidita) + ' €') + '</strong>' +
+    '<p>Fineco, contanti e Tinaba oltre il fondo, al ' + escapeHtml(giornoBreve(f.data)) + '.</p></div>';
+  const r = [
+    rigaSoldi('Conto Fineco', fmtEUR(+f.fineco || 0) + ' €'),
+    rigaSoldi('Contanti', fmtEUR(+f.contanti || 0) + ' €'),
+    rigaSoldi('Busta dei tuoi sfizi', fmtEUR(+f.busta || 0) + ' €'),
+    rigaSoldi('Conto Tinaba (cassaforte e fondo emergenze)', fmtEUR(+f.tinaba || 0) + ' €'),
+    rigaSoldi('Azioni Fineco', fmtEUR(+f.azioni || 0) + ' €'),
+    rigaSoldi('= Soldi che hai', fmtEUR(tot) + ' €', 'quadro-margin')
+  ];
+  if (cr.length && !nudo) {
+    r.push(rigaSoldi('+ Soldi che ti devono, netti', fmtEUR(crNetto) + ' €', 'riga-credito'));
+    r.push(rigaSoldi('= Patrimonio con i crediti', fmtEUR(tot + crNetto) + ' €', 'quadro-margin quadro-totale'));
   }
+  if (!nudo) for (const c of aParte) r.push(rigaSoldi('A parte, data incerta: ' + c.nome, fmtEUR(c.netto) + ' €', 'riga-aparte'));
   const nota = 'Conti, contanti e azioni: saldi del ' + giornoBreve(f.data) + '. Si aggiornano il primo del mese.';
-  return riquadro('Patrimonio', testa + righe(r) + confronto + (mesi.length >= 2 ? graficoPatrimonio(mesi) : '') + '<p class="money-hint">' + escapeHtml(nota) + '</p>');
+  const grafico = (mesi.length >= 2 ? graficoPatrimonio(mesi, nudo ? 320 : 600) : '') + '<p class="money-hint">' + escapeHtml(nota) + '</p>';
+  return nudo ? righe(r) + grafico : riquadro('Patrimonio', testa + righe(r) + htmlConfrontoPatrimonio(P.diff) + grafico);
 }
 
 // ============================================================
@@ -983,7 +1076,7 @@ function nomeMese(k, conAnno) { const [y, m] = k.split('-').map(Number); return 
 
 function giornoBreve(k) { const [y, m, d] = k.split('-').map(Number); return d + ' ' + MESI_LUNGHI[m - 1]; }
 
-function htmlCrediti() {
+function htmlCrediti(nudo) {
   const dati = datiCalcolo();
   const cr = BudgetCalcoli.crediti(dati, todayISO());
   if (!cr.length) return '';
@@ -1010,7 +1103,8 @@ function htmlCrediti() {
   const totL = cr.reduce((a, c) => a + c.lordo, 0), totN = cr.reduce((a, c) => a + c.netto, 0);
   const tot = '<div class="credito credito-totale"><div class="credito-testa"><span class="credito-nome">In tutto</span><span class="credito-tot"><strong>' +
     fmtEUR(totL) + ' € lordi</strong><span>circa ' + fmtEUR(totN) + ' € netti</span></span></div></div>';
-  return riquadro('Chi ti deve soldi', blocchi.join('') + tot);
+  return nudo ? '<h3 class="dettaglio-titolo">Chi ti deve soldi</h3>' + blocchi.join('') + tot
+    : riquadro('Chi ti deve soldi', blocchi.join('') + tot);
 }
 function tondo(n) { return fmtEUR(n).replace(/,00$/, ''); }
 function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
@@ -1061,31 +1155,125 @@ function renderHome() {
     heroPace.classList.toggle('hidden', pace.length === 0);
   }
   heroSub.classList.remove('hidden');
+  document.getElementById('hero-agg').textContent = q.ultimoMovimento ? 'Ultimo movimento: ' + fmtGiorno(q.ultimoMovimento) : '';
 
-  // Due colonne con un titolo ciascuna: a sinistra il mese, a destra i soldi. Sul telefono una sotto l'altra.
-  const mese = [], soldi = [];
-  if (!q.primaDellAvvio) {
-    mese.push(riquadro('Spesa e benzina', '<div class="categories-list">' + q.barre.map(b => barra(b.id, b.speso, b.budget)).join('') + '</div>'));
-    const p = q.portafoglio;
-    mese.push(riquadro('Il mese', righe([
-      rigaSoldi('Portafoglio del mese', fmtEUR(p.mensile) + ' €'),
-      rigaSoldi('− Già speso', fmtEUR(p.speso) + ' €', 'neg'),
-      rigaSoldi('− Fisse da pagare', fmtEUR(p.fisseDaUscire) + ' €', 'neg'),
-      rigaSoldi('= Resta per spesa, benzina e spese libere', euro(p.resto), 'quadro-margin ' + (p.resto >= 0 ? 'quadro-good' : 'quadro-bad'))
-    ])));
-  }
-  if (q.scadenze.length) {
-    const altre = q.scadenze.length > 5 ? '<p class="money-hint">Tutte le scadenze sono in fondo a «Come funziona».</p>' : '';
-    mese.push(riquadro('Prossime scadenze', righe(q.scadenze.slice(0, 5).map(rigaScadenza)) + altre));
-  }
-  mese.push(riquadro('Cassaforte', htmlCassaforte(q.cassaforte)));
-  const pat = htmlPatrimonio();
-  if (pat) soldi.push(pat);
-  const cre = htmlCrediti();
-  if (cre) soldi.push(cre);
-  const colonna = (titolo, blocchi) => blocchi.length ? '<section class="home-col"><h2 class="home-sezione">' + titolo + '</h2>' + blocchi.join('') + '</section>' : '';
-  const piede = q.ultimoMovimento ? '<p class="money-hint home-ultimo">Ultimo movimento registrato: ' + escapeHtml(fmtGiorno(q.ultimoMovimento)) + '</p>' : '';
-  home.innerHTML = '<div class="home-grid">' + colonna('Questo mese', mese) + colonna('I tuoi soldi', soldi) + '</div>' + piede;
+  // Quattro riquadri brevi, ognuno col suo dettaglio al tocco: il mese, le scadenze vicine,
+  // la cassaforte e i soldi. Telefono: una colonna; tablet: due; tablet in orizzontale e computer: tre.
+  const box = {};
+  if (!q.primaDellAvvio) box.mese = htmlQuestoMese(q);
+  if (q.scadenze.length) box.scad = htmlScadenzeVicine(q.scadenze);
+  box.cassa = htmlCassaforteBreve(q.cassaforte);
+  box.soldi = htmlSoldiBreve();
+  const tre = window.matchMedia('(min-width: 1180px)').matches;
+  const due = window.matchMedia('(min-width: 768px)').matches;
+  const gruppi = tre ? [['mese'], ['scad', 'soldi'], ['cassa']]
+    : due ? [['mese', 'scad'], ['cassa', 'soldi']]
+    : [['mese', 'scad', 'cassa', 'soldi']];
+  const colonne = gruppi.map(g => g.map(k => box[k] || '').join('')).filter(Boolean)
+    .map(c => '<div class="home-col">' + c + '</div>').join('');
+  // Il ridisegno (sincronizzazione, nuova spesa) lascia aperti i dettagli che erano aperti.
+  const aperti = new Set(Array.from(home.querySelectorAll('details[open]')).map(d => d.dataset.k));
+  home.innerHTML = '<div class="home-grid home-col-' + gruppi.length + '">' + colonne + '</div>';
+  home.querySelectorAll('details').forEach(d => { if (aperti.has(d.dataset.k)) d.open = true; });
+}
+
+function tondoE(n) { return tondo(Math.round(n)) + ' €'; }
+function giornoCorto(k) { const [, m, d] = k.split('-').map(Number); return d + ' ' + MESI_BREVI[m - 1]; }
+function dettaglio(k, testo, corpo) {
+  return '<details class="dettaglio" data-k="' + k + '"><summary>' + escapeHtml(testo) + '</summary><div class="dettaglio-corpo">' + corpo + '</div></details>';
+}
+
+// Una barra del mese: quanto resta, e la tacca di dove saresti oggi spendendo con ritmo regolare.
+function barraMese(id, speso, budget, frazione) {
+  const c = getCategory(id) || { name: id, color: '#78716c' };
+  const pct = budget > 0 ? Math.min(speso / budget * 100, 100) : 0;
+  const stato = budget > 0 && speso >= budget ? 'over' : (budget > 0 && speso >= budget * 0.8 ? 'warn' : 'ok');
+  const resta = budget - speso;
+  return { stato, nome: c.name, html: '<div class="cat-row' + (stato === 'over' ? ' cat-over' : stato === 'warn' ? ' cat-warn' : '') + '">' +
+    '<div class="cat-row-head">' +
+    '<span class="cat-dot" style="background:' + c.color + '"></span>' +
+    '<span class="cat-name">' + escapeHtml(c.name) + '</span>' +
+    '<span class="cat-stato ' + (stato === 'over' ? 'st-over">Superato' : stato === 'warn' ? 'st-giallo">Quasi al limite' : 'st-ok">In linea') + '</span>' +
+    '</div>' +
+    '<div class="cat-bar"><div class="cat-bar-fill ' + (stato === 'over' ? 'bar-over' : stato === 'warn' ? 'bar-giallo' : 'bar-ok') + '" style="width:' + pct + '%"></div>' +
+    '<span class="cat-tacca" style="left:' + (frazione * 100).toFixed(1) + '%"></span></div>' +
+    '<div class="cat-resta">' + (resta >= 0 ? 'Restano <strong>' + tondoE(resta) + '</strong> di ' + tondoE(budget) : 'Oltre di <strong>' + tondoE(-resta) + '</strong> su ' + tondoE(budget)) + '</div>' +
+    '</div>' };
+}
+
+function htmlQuestoMese(q) {
+  const [y, m] = q.mese.split('-').map(Number);
+  const giorno = +q.oggi.slice(8, 10);
+  const giorniMese = new Date(y, m, 0).getDate();
+  const frazione = giorno / giorniMese;
+  const sl = q.speseLibere;
+  const barre = [barraMese('spese-libere', sl.budget - sl.resto, sl.budget, frazione)]
+    .concat(q.barre.map(b => barraMese(b.id, b.speso, b.budget, frazione)));
+  const p = q.portafoglio;
+  const sopra = barre.filter(b => b.stato === 'over').map(b => b.nome.toLowerCase());
+  const quasi = barre.filter(b => b.stato === 'warn').map(b => b.nome.toLowerCase());
+  const elenco = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1] : l[0];
+  const nome = cap(MESI_LUNGHI[m - 1]);
+  let giudizio, classe;
+  if (sopra.length) { giudizio = nome + ': ' + elenco(sopra) + ' oltre il budget'; classe = 'st-over'; }
+  else if (p.resto < 0) { giudizio = nome + ': il portafoglio è sotto di ' + tondoE(-p.resto); classe = 'st-over'; }
+  else if (quasi.length) { giudizio = nome + ': attenzione a ' + elenco(quasi); classe = 'st-giallo'; }
+  else { giudizio = nome + ' va bene'; classe = 'st-ok'; }
+  const testa = '<p class="giudizio ' + classe + '">' + escapeHtml(giudizio) + '</p>' +
+    '<p class="giudizio-sub">Giorno ' + giorno + ' di ' + giorniMese + '. La tacca su ogni barra è dove saresti oggi spendendo con ritmo regolare.</p>';
+  const conto = righe([
+    rigaSoldi('Portafoglio del mese', fmtEUR(p.mensile) + ' €'),
+    rigaSoldi('− Già speso', fmtEUR(p.speso) + ' €', 'neg'),
+    rigaSoldi('− Fisse da pagare', fmtEUR(p.fisseDaUscire) + ' €', 'neg'),
+    rigaSoldi('= Resta per spesa, benzina e spese libere', euro(p.resto), 'quadro-margin ' + (p.resto >= 0 ? 'quadro-good' : 'quadro-bad'))
+  ]) + '<button type="button" class="btn-link" data-vai="diagnosi-screen">Tutte le categorie in «Il mese»</button>';
+  return riquadro('Questo mese', testa + '<div class="categories-list">' + barre.map(b => b.html).join('') + '</div>' +
+    dettaglio('mese', 'Vedi il conto del portafoglio', conto));
+}
+
+function htmlScadenzeVicine(tutte) {
+  const oggi = new Date(new Date().toDateString());
+  const fra = data => data ? Math.round((dateFromISO(data) - oggi) / 86400000) : null;
+  const vicine = tutte.filter(s => !s.date || s.scaduta || fra(s.date) <= 30);
+  const riga = s => {
+    const g = fra(s.date);
+    const quando = !s.date ? 'senza data' : s.scaduta ? 'scaduta il ' + giornoCorto(s.date) : giornoCorto(s.date);
+    const classe = s.scaduta || !s.date ? 'riga-negativa' : (g <= 10 ? 'riga-vicina' : '');
+    return '<div class="quadro-row riga-scad' + (classe ? ' ' + classe : '') + '"><span><span class="scad-data">' + escapeHtml(quando) + '</span> ' +
+      escapeHtml(s.name) + '</span><strong>' + escapeHtml(fmtEUR(s.amount) + ' €') + '</strong></div>';
+  };
+  const corpo = vicine.length ? righe(vicine.slice(0, 3).map(riga)) : '<p class="money-hint">Nessuna scadenza nei prossimi 30 giorni.</p>';
+  const resto = tutte.length > Math.min(vicine.length, 3) ? dettaglio('scad', 'Tutte le scadenze (' + tutte.length + ')', righe(tutte.map(rigaScadenza))) : '';
+  return riquadro('Prossime scadenze', corpo + resto);
+}
+
+function htmlCassaforteBreve(c) {
+  if (!c) return riquadro('Cassaforte', htmlCassaforte(c));
+  const fuori = round2(c.saldo - c.risparmio);
+  const impegni = Math.max(c.riservaImposta - c.riservaFinanziata, 0) + c.scadenzeDestinate;
+  const mancaImpegni = round2(Math.max(impegni - Math.max(fuori, 0), 0));
+  const r = [rigaSoldi('In cassaforte', tondoE(c.saldo))];
+  r.push(fuori >= 0
+    ? rigaSoldi('Fondo emergenze', 'coperto', 'quadro-good')
+    : rigaSoldi('Fondo emergenze coperto al ' + Math.floor(c.saldo / c.risparmio * 100) + '%', 'mancano ' + tondoE(-fuori), 'riga-giallo'));
+  r.push(mancaImpegni <= 0
+    ? rigaSoldi('Imposta e scadenze dei 12 mesi', 'coperte', 'quadro-good')
+    : '<div class="quadro-row riga-frase"><span>Imposta e scadenze dei prossimi 12 mesi: le coprono le prossime entrate.</span></div>');
+  const medie = (lsRead('settings', {}).medie) || {};
+  const righeMedie = Object.keys(medie).map(id => rigaSoldi(((getCategory(id) || {}).name || id) + ' (media)', fmtEUR(medie[id]) + ' € al mese'));
+  const corpoMedie = righeMedie.length ? '<h3 class="dettaglio-titolo">Spese medie pagate dalla cassaforte</h3>' + righe(righeMedie) +
+    '<p class="money-hint">Servono solo per orientarsi: si pagano quando capitano.</p>' : '';
+  return riquadro('Cassaforte', righe(r) + dettaglio('cassa', 'Il calcolo completo e le medie', htmlCassaforte(c) + corpoMedie));
+}
+
+function htmlSoldiBreve() {
+  const P = calcolaPatrimonio();
+  const cre = htmlCrediti(true);
+  if (!P && !cre) return '';
+  const testa = P ? '<p class="soldi-riga"><span>Liquidità<strong>' + tondoE(P.liquidita) + '</strong></span><span>Soldi che hai<strong>' + tondoE(P.tot) + '</strong></span>' +
+    (P.diff === null ? '' : '<span class="' + (P.diff >= 0 ? 'st-ok' : 'st-over') + '">' + (P.diff >= 0 ? 'In crescita: ' : 'In calo: ') + conSegno(Math.round(P.diff)).replace(',00', '') + ' sul mese prima</span>') + '</p>' : '';
+  const corpo = (P ? htmlPatrimonio(true) : '') + cre;
+  return riquadro('I tuoi soldi', testa + dettaglio('soldi', P ? 'Conti, andamento e crediti' : 'Crediti', corpo));
 }
 
 // ============================================================
@@ -1099,35 +1287,29 @@ function renderComeFunziona() {
   const settings = dati.settings || {};
   const fisse = activeOnly(dati.recurring).filter(r => r.active !== false);
   const totFisse = fisse.reduce((a, r) => a + (Number(r.amount) || 0), 0);
-  const budget = q.barre.slice(0, 1).concat([{ id: 'spese-libere', budget: q.speseLibere.budget }], q.barre.slice(1))
-    .map(b => rigaSoldi((getCategory(b.id) || {}).name || b.id, fmtEUR(b.budget) + ' €'));
-  budget.push(rigaSoldi('Spese fisse (abbonamenti, casa, lavoro)', fmtEUR(totFisse) + ' €'));
+  // Regole: solo parole. I numeri di oggi stanno in Home, le medie nel dettaglio della Cassaforte.
+  const voci = q.barre.slice(0, 1).concat([{ id: 'spese-libere', budget: q.speseLibere.budget }], q.barre.slice(1))
+    .map(b => fmtEUR(b.budget) + ' € per ' + (((getCategory(b.id) || {}).name || b.id).toLowerCase()));
+  voci.push(fmtEUR(totFisse) + ' € di spese fisse');
   const arrotondato = Math.abs(q.barre.reduce((a, b) => a + b.budget, 0) + q.speseLibere.budget + totFisse - q.portafoglio.mensile) >= 0.01;
-  budget.push(rigaSoldi('= Portafoglio del mese' + (arrotondato ? ', arrotondato' : ''), fmtEUR(q.portafoglio.mensile) + ' €', 'quadro-margin quadro-good'));
+  const testoPortafoglio = '<p class="money-hint">Ogni mese il portafoglio è di ' + fmtEUR(q.portafoglio.mensile) + ' €' + (arrotondato ? ' (arrotondato)' : '') + ': ' +
+    voci.slice(0, -1).join(', ') + ' e ' + voci[voci.length - 1] + '. Quello che resta per spesa, benzina e spese libere lo trovi in Oggi, sotto «Questo mese».</p>' +
+    '<p class="money-hint">Questi numeri li aggiorna Claude: per cambiarli, scrivigli in chat.</p>';
 
-  const stato = {};
-  q.portafoglio.fisseUscite.forEach(f => { stato[f.id] = 'pagata'; });
-  const righeFisse = fisse.slice().sort((a, b) => (a.dayOfMonth || 0) - (b.dayOfMonth || 0)).map(r =>
-    rigaSoldi(r.name + ' (giorno ' + r.dayOfMonth + (q.primaDellAvvio ? '' : ', ' + (stato[r.id] || 'da pagare')) + ')', fmtEUR(r.amount) + ' €'));
-  const titoloFisse = q.primaDellAvvio ? 'Le fisse di ogni mese' : 'Le fisse di ' + monthLabel(new Date());
-
-  const medie = settings.medie || {};
-  const righeMedie = Object.keys(medie).map(id => rigaSoldi(((getCategory(id) || {}).name || id) + ' (media)', fmtEUR(medie[id]) + ' € al mese'));
   const risparmio = settings.risparmio || {};
   const pct = settings.taxPctDefault != null ? settings.taxPctDefault : 12;
   const testoCassaforte = '<p class="money-hint">La cassaforte tiene da parte il ' + pct +
     '% dell’importo lordo di ogni fattura per l’imposta, i soldi delle scadenze dei prossimi 12 mesi' +
     (risparmio.base || risparmio.mensile ? ' e il fondo emergenze, che non si tocca: ' + fmtEUR(risparmio.base || 0) + ' € più ' + fmtEUR(risparmio.mensile || 0) + ' € al mese' + (risparmio.dal ? ' da ' + monthLabel(dateFromISO(risparmio.dal + '-01')) : '') : '') +
-    '. Salute, auto, veterinario e regali si pagano dalla cassaforte quando capitano: le medie servono solo per orientarsi.</p>';
+    '. Salute, auto, veterinario e regali si pagano dalla cassaforte quando capitano: le medie le trovi in Oggi, nel dettaglio della Cassaforte.</p>';
 
   box.innerHTML =
-    riquadro('Il portafoglio del mese', righe(budget) + '<p class="money-hint">Questi numeri li aggiorna Claude: per cambiarli, scrivigli in chat.</p>') +
-    riquadro(titoloFisse, righe(righeFisse) + '<p class="money-hint">Una fissa resta fra quelle da pagare finché Claude non registra la spesa effettiva; se in un mese salta, non conta.</p>') +
-    riquadro('La cassaforte', testoCassaforte + (righeMedie.length ? righe(righeMedie) : '')) +
-    riquadro('Tutte le scadenze', q.scadenze.length ? righe(q.scadenze.map(rigaScadenza)) : '<p class="money-hint">Nessuna scadenza.</p>') +
+    riquadro('Il portafoglio del mese', testoPortafoglio) +
+    riquadro('Le spese fisse', '<p class="money-hint">Una fissa resta fra quelle da pagare finché Claude non registra la spesa effettiva; se in un mese la salti, non conta. Lo stato di ognuna è nella scheda Fisse.</p>') +
+    riquadro('La cassaforte', testoCassaforte) +
     riquadro('Il bonifico di inizio mese', '<p class="money-hint">Il primo del mese manda a Claude il saldo di Fineco e l’importo dei contanti, esclusa la busta dei tuoi sfizi personali; per il patrimonio aggiungi il valore delle azioni e quanto c’è nella busta. Claude ti indica un solo bonifico: da Tinaba a Fineco se il portafoglio è sotto i ' +
       fmtEUR(q.portafoglio.mensile) + ' €, da Fineco a Tinaba se è sopra (per esempio perché è arrivata un’entrata). Lo stesso bonifico porta su Fineco i soldi delle scadenze del mese.</p>') +
-    '<p class="money-hint">I soldi che ti devono (Manlio, ADT, AM Group) contano nel patrimonio come crediti; nel budget e nella cassaforte entrano solo quando arrivano.</p>';
+    '<p class="money-hint">I crediti di «Chi ti deve soldi» (Manlio, ADT, AM Group) contano nel patrimonio; nel budget e nella cassaforte entrano solo quando arrivano.</p>';
 }
 
 // ============================================================
@@ -1187,7 +1369,7 @@ function renderMovements() {
   c.innerHTML = list.map(m => {
     const cat = getCategory(m.category);
     const d = new Date(m.date);
-    const dateStr = d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' });
+    const dateStr = d.getDate() + ' ' + MESI_BREVI[d.getMonth()];
     return '<div class="movement-item" data-id="' + m.id + '" role="button" tabindex="0" aria-label="Correggi la spesa da ' + fmtEUR(m.amount) + ' €">' +
       '<div class="movement-date">' + dateStr + '</div>' +
       '<div class="movement-body">' +
@@ -1201,7 +1383,6 @@ function renderMovements() {
       (m.note ? '<div class="movement-note">' + escapeHtml(m.note) + '</div>' : '') +
       '</div>' +
       '<div class="movement-amount">' + fmtEUR(m.amount) + ' €</div>' +
-      '<button class="movement-delete" data-id="' + m.id + '" aria-label="Elimina spesa">&times;</button>' +
       '</div>';
   }).join('');
 }
@@ -1214,27 +1395,12 @@ function bindMovements() {
   document.getElementById('movements-list').addEventListener('keydown', function (e) {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('movement-item')) { e.preventDefault(); e.target.click(); }
   });
+  // Toccare la riga apre «Correggi spesa», dove c'e' anche «Elimina spesa».
+  // L'eliminazione e' un tombstone (togliMovimenti), cosi' si propaga agli altri dispositivi.
   document.getElementById('movements-list').addEventListener('click', function (e) {
-    const btn = e.target.closest('.movement-delete');
-    if (!btn) {
-      const riga = e.target.closest('.movement-item');
-      const mov = riga && cachedMovements.find(m => m.id === riga.dataset.id);
-      if (mov) openAddModal(mov);
-      return;
-    }
-    const id = btn.dataset.id;
-    const mov = cachedMovements.find(m => m.id === id);
-    if (!mov) return;
-    if (confirm('Vuoi eliminare il movimento da ' + fmtEUR(mov.amount) + ' €?')) {
-      // Tombstone invece di rimozione: cosi' la cancellazione si propaga ai
-      // dispositivi che avevano ancora la voce in locale, e non viene "resuscitata".
-      const all = loadMovements().map(m => m.id === id ? { ...m, _deleted: true, _modTs: Date.now() } : m);
-      const ok = saveMovements(all);
-      if (!ok) { showToast('Movimento non eliminato. Riprova.', true); return; }
-      cachedMovements = cachedMovements.filter(m => m.id !== id);
-      renderMonth(); renderMovements();
-      showToast('Eliminato');
-    }
+    const riga = e.target.closest('.movement-item');
+    const mov = riga && cachedMovements.find(m => m.id === riga.dataset.id);
+    if (mov) openAddModal(mov);
   });
 }
 
@@ -1255,48 +1421,63 @@ function bindRecurring() {
     recs.push(item);
     const ok = saveRecurring(recs);
     if (!ok) { showToast('Spesa fissa non salvata.', true); return; }
-    cachedRecurring = recs;
+    cachedRecurring = activeOnly(recs);
     e.target.reset();
     renderRecurring();
     showToast('Spesa fissa aggiunta');
   });
 
-  document.getElementById('recurring-list').addEventListener('click', function (e) {
-    const btn = e.target.closest('button');
-    if (btn) {
-      const id = btn.dataset.id;
-      const recs = loadRecurring();
-      const rec = recs.find(r => r.id === id);
-      if (!rec) return;
-      if (btn.dataset.action === 'skip') {
-        const mese = todayISO().slice(0, 7);
-        const salta = (rec.saltaMesi || []).filter(x => x >= mese);
-        const giaSaltata = salta.includes(mese);
-        rec.saltaMesi = giaSaltata ? salta.filter(x => x !== mese) : salta.concat(mese);
-        rec._modTs = Date.now();
-        saveRecurring(recs);
-        cachedRecurring = recs;
-        renderRecurring();
-        renderMonth();
-        const nome = MESI_LUNGHI[+mese.slice(5) - 1];
-        showToast(giaSaltata ? 'Di nuovo prevista a ' + nome : 'Saltata a ' + nome + ', torna il mese prossimo');
-      } else if (btn.dataset.action === 'toggle') {
-        rec.active = !rec.active;
-        rec._modTs = Date.now();
-        saveRecurring(recs);
-        cachedRecurring = recs;
-        renderRecurring();
-      } else if (btn.dataset.action === 'edit') {
-        openEditRecurring(id);
-      }
-      return;
-    }
-    // Click sulla riga (non sui bottoni) apre edit
+  const lista = document.getElementById('recurring-list');
+  const apri = function (e) {
     const item = e.target.closest('.recurring-item');
-    if (item && item.dataset.id) {
-      openEditRecurring(item.dataset.id);
-    }
+    if (item && item.dataset.id) openEditRecurring(item.dataset.id);
+  };
+  lista.addEventListener('click', apri);
+  lista.addEventListener('keydown', function (e) {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.recurring-item')) { e.preventDefault(); apri(e); }
   });
+}
+
+// Salta (o rimette) il pagamento di questo mese; con «Annulla» torna com'era.
+function saltaFissa(id) {
+  const mese = todayISO().slice(0, 7);
+  const nome = MESI_LUNGHI[+mese.slice(5) - 1];
+  const imposta = function (salta) {
+    const tutte = loadRecurring();
+    const r = tutte.find(x => x.id === id);
+    if (!r) return null;
+    const altri = (r.saltaMesi || []).filter(x => x >= mese && x !== mese);
+    r.saltaMesi = salta ? altri.concat(mese) : altri;
+    r._modTs = Date.now();
+    saveRecurring(tutte);
+    cachedRecurring = activeOnly(tutte);
+    renderRecurring();
+    renderMonth();
+    return r;
+  };
+  const rec = loadRecurring().find(x => x.id === id);
+  if (!rec) return;
+  const giaSaltata = (rec.saltaMesi || []).includes(mese);
+  imposta(!giaSaltata);
+  showToast(giaSaltata ? rec.name + ' di nuovo prevista a ' + nome : rec.name + ' saltata a ' + nome + ', torna il mese prossimo', false, () => imposta(giaSaltata));
+}
+// Disattiva o riattiva una fissa; con «Annulla» torna com'era.
+function attivaFissa(id) {
+  const cambia = function () {
+    const tutte = loadRecurring();
+    const r = tutte.find(x => x.id === id);
+    if (!r) return null;
+    r.active = r.active === false;
+    r._modTs = Date.now();
+    saveRecurring(tutte);
+    cachedRecurring = activeOnly(tutte);
+    renderRecurring();
+    renderMonth();
+    renderComeFunziona();
+    return r;
+  };
+  const r = cambia();
+  if (r) showToast(r.name + (r.active ? ' di nuovo attiva' : ' disattivata'), false, cambia);
 }
 
 let editingRecurringId = null;
@@ -1308,6 +1489,13 @@ function openEditRecurring(id) {
   document.getElementById('edit-rec-amount').value = rec.amount;
   document.getElementById('edit-rec-category').value = rec.category;
   document.getElementById('edit-rec-day').value = rec.dayOfMonth;
+  const mese = todayISO().slice(0, 7);
+  const nome = MESI_LUNGHI[+mese.slice(5) - 1];
+  const attiva = rec.active !== false;
+  const salta = document.getElementById('salta-edit-rec');
+  salta.textContent = (rec.saltaMesi || []).includes(mese) ? 'Rimetti il pagamento di ' + nome : 'Salta il pagamento di ' + nome;
+  salta.classList.toggle('hidden', !attiva);
+  document.getElementById('toggle-edit-rec').textContent = attiva ? 'Disattiva questa spesa fissa' : 'Riattiva questa spesa fissa';
   document.getElementById('edit-recurring-modal').classList.remove('hidden');
 }
 function closeEditRecurring() {
@@ -1321,6 +1509,8 @@ function bindEditRecurring() {
     const recs = loadRecurring();
     const rec = recs.find(r => r.id === editingRecurringId);
     if (!rec) return;
+    const prima = { name: rec.name, amount: rec.amount, category: rec.category, dayOfMonth: rec.dayOfMonth };
+    const idModificata = rec.id;
     const newAmount = parseFloat(document.getElementById('edit-rec-amount').value);
     const newDay = parseInt(document.getElementById('edit-rec-day').value);
     rec.name = document.getElementById('edit-rec-name').value.trim() || rec.name;
@@ -1330,28 +1520,49 @@ function bindEditRecurring() {
     rec._modTs = Date.now();
     const ok = saveRecurring(recs);
     if (!ok) { showToast('Modifica non salvata.', true); return; }
-    cachedRecurring = recs;
+    cachedRecurring = activeOnly(recs);
     closeEditRecurring();
     renderRecurring();
     renderMonth();
-    showToast('Spesa fissa aggiornata');
+    showToast(rec.name + ' aggiornata', false, function () {
+      const tutte = loadRecurring();
+      const r = tutte.find(x => x.id === idModificata);
+      if (!r) return;
+      Object.assign(r, prima, { _modTs: Date.now() });
+      saveRecurring(tutte);
+      cachedRecurring = activeOnly(tutte);
+      renderRecurring();
+      renderMonth();
+    });
   });
   document.getElementById('cancel-edit-rec').addEventListener('click', closeEditRecurring);
+  document.getElementById('salta-edit-rec').addEventListener('click', function () {
+    const id = editingRecurringId;
+    if (!id) return;
+    closeEditRecurring();
+    saltaFissa(id);
+  });
+  document.getElementById('toggle-edit-rec').addEventListener('click', function () {
+    const id = editingRecurringId;
+    if (!id) return;
+    closeEditRecurring();
+    attivaFissa(id);
+  });
   document.getElementById('delete-edit-rec').addEventListener('click', function () {
     if (!editingRecurringId) return;
     const rec = cachedRecurring.find(r => r.id === editingRecurringId);
     if (!rec) return;
-    if (confirm('Vuoi eliminare "' + rec.name + '"? I movimenti già registrati restano nell’elenco.')) {
-      // Tombstone per propagare la cancellazione.
-      const all = loadRecurring().map(r => r.id === editingRecurringId ? { ...r, _deleted: true, _modTs: Date.now() } : r);
+    // Si elimina subito (tombstone, per propagare la cancellazione); «Annulla» la rimette.
+    const id = editingRecurringId;
+    const segna = function (eliminata) {
+      const all = loadRecurring().map(r => r.id === id ? { ...r, _deleted: eliminata, _modTs: Date.now() } : r);
       const ok = saveRecurring(all);
-      if (!ok) { showToast('Spesa fissa non eliminata.', true); return; }
-      cachedRecurring = activeOnly(all);
-      closeEditRecurring();
-      renderRecurring();
-      renderMonth();
-      showToast('Spesa fissa eliminata');
-    }
+      if (ok) { cachedRecurring = activeOnly(all); renderRecurring(); renderMonth(); }
+      return ok;
+    };
+    closeEditRecurring();
+    if (!segna(true)) { showToast('Spesa fissa non eliminata.', true); return; }
+    showToast(rec.name + ' eliminata. I movimenti già registrati restano.', false, () => segna(false));
   });
 }
 
@@ -1361,27 +1572,35 @@ function renderRecurring() {
     list.innerHTML = '<p class="empty-msg">Nessuna spesa fissa.</p>';
     return;
   }
+  // Stato di questo mese: pagata, da pagare, saltata, disattivata (stesso calcolo della Home).
+  const q = BudgetCalcoli.quadro(datiCalcolo(), new Date());
+  const pagate = new Set(q.portafoglio.fisseUscite.map(f => f.id));
+  const meseOra = q.mese;
+  const nomeOra = MESI_LUNGHI[+meseOra.slice(5) - 1];
   // Una colonna: prima le attive, dalla più cara alla più economica.
   const sorted = cachedRecurring.slice().sort((a, b) => ((b.active !== false) - (a.active !== false)) || ((+b.amount || 0) - (+a.amount || 0)));
-  const meseOra = todayISO().slice(0, 7);
-  const nomeOra = MESI_LUNGHI[+meseOra.slice(5) - 1];
   list.innerHTML = sorted.map(rec => {
     const cat = getCategory(rec.category);
-    const saltata = (rec.saltaMesi || []).includes(meseOra);
-    return '<div class="recurring-item ' + (rec.active ? '' : 'inactive') + '" data-id="' + rec.id + '">' +
+    const attiva = rec.active !== false;
+    let stato, classe;
+    if (!attiva) { stato = 'disattivata'; classe = 'stato-spento'; }
+    else if (rec.dal && meseOra < rec.dal) { stato = 'da ' + nomeMese(rec.dal); classe = 'stato-spento'; }
+    else if (q.primaDellAvvio) { stato = ''; classe = ''; }
+    else if (pagate.has(rec.id)) { stato = 'pagata'; classe = 'stato-ok'; }
+    else if ((rec.saltaMesi || []).includes(meseOra)) { stato = 'saltata a ' + nomeOra; classe = 'stato-giallo'; }
+    else { stato = 'da pagare'; classe = 'stato-attesa'; }
+    const etichetta = rec.name + ', ' + fmtEUR(rec.amount) + ' euro, giorno ' + rec.dayOfMonth + (stato ? ', ' + stato : '') + '. Tocca per le azioni.';
+    return '<div class="recurring-item' + (attiva ? '' : ' inactive') + '" data-id="' + rec.id + '" role="button" tabindex="0" aria-label="' + escapeHtml(etichetta) + '">' +
       '<div class="recurring-info">' +
       '<div class="recurring-name">' + escapeHtml(rec.name) + '</div>' +
       '<div class="recurring-meta">' +
-      (cat && cat.name !== rec.name ? '<span class="cat-badge" style="background:' + cat.color + '">' + escapeHtml(cat.name) + '</span>' : '') +
       '<span>giorno ' + rec.dayOfMonth + '</span>' +
-      (saltata && rec.active ? '<span class="badge-saltata">saltata a ' + nomeOra + '</span>' : '') +
+      (cat && cat.name !== rec.name ? '<span>' + escapeHtml(cat.name) + '</span>' : '') +
       '</div>' +
       '</div>' +
+      '<div class="recurring-dx">' +
       '<div class="recurring-amount">' + fmtEUR(rec.amount) + ' €</div>' +
-      '<div class="recurring-actions">' +
-      '<button data-action="edit" data-id="' + rec.id + '" class="btn-small">Modifica</button>' +
-      (rec.active ? '<button data-action="skip" data-id="' + rec.id + '" class="btn-small">' + (saltata ? 'Ripristina' : 'Salta ' + nomeOra) + '</button>' : '') +
-      '<button data-action="toggle" data-id="' + rec.id + '" class="btn-small">' + (rec.active ? 'Disattiva' : 'Attiva') + '</button>' +
+      (stato ? '<span class="stato-fissa ' + classe + '">' + escapeHtml(stato) + '</span>' : '') +
       '</div>' +
       '</div>';
   }).join('');
@@ -1391,24 +1610,63 @@ function renderRecurring() {
 // NAV
 // ============================================================
 const screenTitles = {
-  'month-screen': 'Budget',
+  'month-screen': 'Oggi',
   'movements-screen': 'Movimenti',
   'recurring-screen': 'Spese fisse',
-  'budget-screen': 'Come funziona',
-  'diagnosi-screen': 'Diagnosi'
+  'budget-screen': 'Regole',
+  'diagnosi-screen': 'Il mese'
 };
 
-function bindNav() {
-  document.querySelectorAll('.nav-btn').forEach(btn => {
-    btn.addEventListener('click', function () {
-      const target = btn.dataset.screen;
-      document.querySelectorAll('.app-screen').forEach(s => s.classList.remove('active'));
-      document.getElementById(target).classList.add('active');
-      document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      document.getElementById('header-title').textContent = screenTitles[target] || '';
-    });
+// Storia del browser: la Home e' la base; un'altra scheda aggiunge un passo, un popup aperto un altro.
+// Cosi' il tasto o il gesto indietro chiude il popup e poi torna alla Home, invece di uscire dall'app.
+let schedaAttiva = 'month-screen';
+let popIgnorati = 0;
+function tornaIndietroInSilenzio() {
+  popIgnorati++;
+  setTimeout(() => { popIgnorati = 0; }, 1000);
+  history.back();
+}
+function mostraScheda(target, daIndietro) {
+  if (!document.getElementById(target)) return;
+  const prima = schedaAttiva;
+  if (!daIndietro && target !== prima) {
+    if (prima === 'month-screen') history.pushState({ scheda: target }, '');
+    else if (target === 'month-screen') tornaIndietroInSilenzio();
+    else history.replaceState({ scheda: target }, '');
+  }
+  schedaAttiva = target;
+  document.querySelectorAll('.app-screen').forEach(s => s.classList.toggle('active', s.id === target));
+  document.querySelectorAll('.nav-btn').forEach(b => {
+    const attivo = b.dataset.screen === target;
+    b.classList.toggle('active', attivo);
+    if (attivo) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  document.getElementById('header-title').textContent = screenTitles[target] || '';
+  document.body.dataset.scheda = target;
+  // Ogni scheda si apre dall'alto, non alla posizione di scorrimento della scheda di prima.
+  window.scrollTo(0, 0);
+}
+function bindNav() {
+  document.body.dataset.scheda = schedaAttiva;
+  ['(min-width: 768px)', '(min-width: 1180px)'].forEach(m => {
+    const mq = window.matchMedia(m);
+    const cambia = () => { try { renderHome(); } catch (e) {} };
+    if (mq.addEventListener) mq.addEventListener('change', cambia); else if (mq.addListener) mq.addListener(cambia);
+  });
+  document.querySelectorAll('.nav-btn').forEach(btn => {
+    btn.addEventListener('click', function () { mostraScheda(btn.dataset.screen); });
+  });
+  // Collegamenti interni, come «Vedi tutte le scadenze»
+  document.addEventListener('click', function (e) {
+    const link = e.target.closest('[data-vai]');
+    if (link) mostraScheda(link.dataset.vai);
+  });
+  // «Torna a questo mese» in Movimenti e Diagnosi
+  document.querySelectorAll('.torna-mese').forEach(b => b.addEventListener('click', function () {
+    currentMonth = startOfMonth(new Date());
+    cachedMovements = filterMovementsByMonth(currentMonth);
+    renderMonth(); renderMovements();
+  }));
 }
 
 function populateCategoryDropdowns() {
@@ -1462,19 +1720,92 @@ async function startApp() {
   BudgetCoda.sincronizza();
 }
 
+// Ogni popup si chiude con la X, con Esc, toccando fuori e col tasto o gesto indietro.
+// L'ordine conta: «Dividi scontrino» si apre sopra «Aggiungi spesa», quindi viene dopo.
+const MODAL_CHIUSURE = [
+  ['coda-modal', function () { BudgetCoda.chiudi(); }],
+  ['add-modal', function () { closeAddModal(); }],
+  ['edit-recurring-modal', function () { closeEditRecurring(); }],
+  ['split-modal', function () { document.getElementById('split-modal').classList.add('hidden'); }]
+];
+function popupAperti() {
+  return MODAL_CHIUSURE.filter(([id]) => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); });
+}
+function chiudiPopupInCima() {
+  const aperti = popupAperti();
+  if (!aperti.length) return false;
+  aperti[aperti.length - 1][1]();
+  return true;
+}
+let passoPopup = false;
+let chiusuraDaIndietro = false;
+let focusPrimaDelPopup = null;
 function bindModalBackdrops() {
-  const pairs = [
-    ['add-modal', closeAddModal],
-    ['edit-recurring-modal', closeEditRecurring],
-    ['coda-modal', function () { BudgetCoda.chiudi(); }],
-    ['split-modal', function () { document.getElementById('split-modal').classList.add('hidden'); }]
-  ];
-  for (const [modalId, closeFn] of pairs) {
+  for (const [modalId, closeFn] of MODAL_CHIUSURE) {
     const el = document.getElementById(modalId);
     if (!el) continue;
+    el.setAttribute('role', 'dialog');
+    el.setAttribute('aria-modal', 'true');
+    const titolo = el.querySelector('h2');
+    if (titolo) { if (!titolo.id) titolo.id = modalId + '-titolo'; el.setAttribute('aria-labelledby', titolo.id); }
     el.addEventListener('click', function (e) {
-      if (e.target === el) closeFn();
+      if (e.target === el || e.target.closest('.modal-x')) closeFn();
     });
+  }
+  // Un solo passo nella storia per i popup aperti, tolto quando si chiudono tutti.
+  const osserva = new MutationObserver(function () {
+    const lista = popupAperti();
+    const aperti = lista.length;
+    document.body.classList.toggle('modal-aperto', aperti > 0);
+    // Il Tab resta nel popup in cima: il resto della pagina (e il popup sotto) diventa inerte. L'avviso con «Annulla» resta raggiungibile.
+    const cima = aperti ? document.getElementById(lista[aperti - 1][0]) : null;
+    document.querySelectorAll('#app-container > *').forEach(el => { if (el.id !== 'toast') el.inert = !!cima && el !== cima; });
+    if (aperti > 0 && !passoPopup) {
+      passoPopup = true;
+      chiusuraDaIndietro = false;
+      if (!focusPrimaDelPopup) focusPrimaDelPopup = document.activeElement;
+      history.pushState({ popup: true, scheda: schedaAttiva }, '');
+    } else if (aperti === 0 && passoPopup) {
+      passoPopup = false;
+      if (!chiusuraDaIndietro) tornaIndietroInSilenzio();
+      chiusuraDaIndietro = false;
+      if (focusPrimaDelPopup && document.contains(focusPrimaDelPopup)) focusPrimaDelPopup.focus({ preventScroll: true });
+      focusPrimaDelPopup = null;
+    }
+  });
+  for (const [modalId] of MODAL_CHIUSURE) {
+    const el = document.getElementById(modalId);
+    if (el) osserva.observe(el, { attributes: true, attributeFilter: ['class'] });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && popupAperti().length) { e.preventDefault(); chiudiPopupInCima(); }
+  });
+  window.addEventListener('popstate', function () {
+    if (popIgnorati > 0) { popIgnorati--; return; }
+    if (passoPopup) {
+      // Il passo del popup e' gia' stato tolto dal browser: si chiude il popup in cima.
+      passoPopup = false;
+      chiusuraDaIndietro = true;
+      chiudiPopupInCima();
+      // Se resta un popup sotto («Aggiungi spesa» sotto «Dividi scontrino»), l'osservatore rimette il passo.
+      return;
+    }
+    if (schedaAttiva !== 'month-screen') mostraScheda('month-screen', true);
+  });
+  // Dopo un ricaricamento la storia puo' avere passi vecchi: si riparte dalla Home.
+  if (history.state) history.replaceState(null, '');
+  // Con la tastiera aperta i popup stanno nella parte di schermo ancora visibile,
+  // cosi' «Salva» non finisce sotto la tastiera (iPhone, Android, tablet).
+  const vv = window.visualViewport;
+  if (vv) {
+    const adatta = function () {
+      const r = document.documentElement.style;
+      r.setProperty('--alto-visibile', Math.round(vv.height) + 'px');
+      r.setProperty('--cima-visibile', Math.round(vv.offsetTop) + 'px');
+    };
+    vv.addEventListener('resize', adatta);
+    vv.addEventListener('scroll', adatta);
+    adatta();
   }
 }
 

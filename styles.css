@@ -425,8 +425,6 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 
 .sink-item-clickable { cursor: pointer; transition: background 0.15s; }
 .sink-item-clickable:hover { background: var(--bg-3); }
-.btn-danger-text { color: var(--danger); border-color: var(--danger); }
-.btn-danger-text:hover { background: var(--danger); color: white; }
 .recurring-item[data-id] { cursor: pointer; }
 .recurring-item[data-id]:hover { background: var(--bg-3); }
 .recurring-item .recurring-actions button { cursor: pointer; }
@@ -557,18 +555,6 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 .movement-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .movement-note { font-size: 13px; color: var(--text-muted); margin-top: 4px; word-break: break-word; }
 .movement-amount { font-weight: 700; font-size: 15px; white-space: nowrap; color: var(--text); }
-.movement-delete {
-  width: 40px;
-  height: 40px;
-  background: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  font-size: 16px;
-  line-height: 1;
-  flex-shrink: 0;
-}
-.movement-delete:hover { background: var(--bg-3); color: var(--danger); border-color: var(--danger); }
 
 .cat-badge {
   display: inline-block;
@@ -1032,3 +1018,325 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
 .movement-item[role="button"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 /* Fisse: saltata nel mese corrente */
 .badge-saltata { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--giallo-soft); color: var(--giallo-testo); }
+
+/* ============================================================
+   Revisione del 9 dicembre 2026: testi leggibili, pulsanti a pillola, popup con la X
+   ============================================================ */
+:root { --pillola: 999px; --tocco: 44px; }
+
+/* Testi: corpo 16 px, note 14 px, etichette della barra 12 px, niente maiuscolo nei titoli */
+.quadro-row { font-size: 16px; }
+.quadro-title { font-size: 15px; color: var(--text); text-transform: none; letter-spacing: 0; margin-bottom: 12px; }
+.home-sezione { font-size: 19px; font-weight: 700; color: var(--text); text-transform: none; letter-spacing: 0; line-height: 1.2; }
+.hero-label { font-size: 15px; text-transform: none; letter-spacing: 0; opacity: 1; }
+.hero-sub, .hero-pace, .hero-pace .pace-meta, .hero-stato { font-size: 14px; opacity: 1; }
+.money-hint, .pat-liquidita p, .cat-stato, .pat-confronto, .pat-legenda,
+.credito .quadro-row, .credito-nota, .credito-tot span, .coda-meta, .modal-hint,
+.movement-date, .movement-note, .recurring-meta, .split-header, .coda-banner, .update-banner { font-size: 14px; }
+.cat-name, .cat-amount, .movement-amount, .coda-testo { font-size: 16px; }
+.cat-badge, .cat-count, .badge-recurring, .badge-split, .badge-saltata { font-size: 12px; text-transform: none; letter-spacing: 0; }
+label > span { font-size: 14px; text-transform: none; letter-spacing: 0; }
+.bottom-nav .nav-label { font-size: 12px; text-transform: none; letter-spacing: 0; line-height: 1.15; text-align: center; }
+.sync-indicator { font-size: 12px; letter-spacing: 0.06em; }
+/* Grafico del patrimonio: il punto scelto da tastiera ha un riquadro scuro ben visibile */
+.pat-grafico .pat-punto:focus-visible rect { stroke: var(--text); stroke-width: 2; }
+
+/* Card del giorno: testi bianchi pieni e riquadri interni più scuri, contrasto sopra 4,5:1 */
+.hero-stato { background: rgba(0, 0, 0, 0.2); }
+.hero-pace { background: rgba(0, 0, 0, 0.16); }
+
+/* Pulsanti: tre stili (pieno, a contorno, testuale), tutti a pillola, alti almeno 48 px */
+.btn-primary, .btn-secondary, .top-add-btn, .audio-btn, .update-reload-btn, .header-logout { border-radius: var(--pillola); }
+.btn-primary, .btn-secondary { min-height: 48px; padding: 12px 24px; font-size: 16px; line-height: 1.25; }
+.top-add-btn { border-style: solid; min-height: 48px; padding: 12px 16px; font-size: 16px; line-height: 1.25; }
+.btn-small, .recurring-actions .btn-small, .recurring-item .recurring-actions .btn-small { min-height: var(--tocco); padding: 8px 16px; font-size: 14px; border-radius: var(--pillola); }
+.split-remove { width: var(--tocco); height: var(--tocco); border-radius: var(--pillola); }
+.btn-link {
+  display: inline-flex; align-items: center; min-height: var(--tocco); padding: 8px 0;
+  background: none; border: 0; color: var(--primary-dark); font: inherit; font-size: 16px; font-weight: 600;
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; align-self: flex-start;
+}
+.btn-link-danger { color: var(--danger); }
+.btn-link:focus-visible, .modal-x:focus-visible, .toast-azione:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.torna-mese { display: flex; margin: -8px auto 12px; }
+.audio-annulla { display: flex; margin: -4px auto 8px; }
+.quadro-box > .btn-link { margin-top: 4px; }
+
+/* Barre dentro i riquadri: righe separate da un filetto, non card dentro una card */
+.quadro-box .categories-list { gap: 0; margin-top: 0; }
+.quadro-box .cat-row { border: 0; border-radius: 0; padding: 10px 0; background: none; box-shadow: none; }
+.quadro-box .cat-row + .cat-row { border-top: 1px solid var(--border); }
+
+/* Movimenti: la X sulla riga non c'è più, si elimina da «Correggi spesa» */
+.movement-item { grid-template-columns: auto 1fr auto; }
+
+/* Popup: alti quanto lo schermo ancora visibile (meno la tastiera), titolo e X sempre in vista */
+.modal { top: var(--cima-visibile, 0px); bottom: auto; height: 100vh; height: var(--alto-visibile, 100dvh); }
+.modal-content { max-height: 92vh; max-height: calc(var(--alto-visibile, 100dvh) * 0.92); }
+.modal-head {
+  /* top negativo come il padding del popup: il riferimento del sticky è il bordo interno del padding */
+  position: sticky; top: -24px; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: -24px -20px 8px; padding: 12px 8px 4px 20px; background: var(--bg);
+}
+.modal-head h2 { margin: 0; }
+.modal-x {
+  flex: none; width: var(--tocco); height: var(--tocco); border: 0; border-radius: 50%;
+  background: var(--bg-3); color: var(--text); font-size: 26px; line-height: 1;
+  display: inline-grid; place-items: center;
+}
+@media (hover: hover) and (pointer: fine) { .modal-x:hover { background: var(--border); } }
+
+/* Avvisi: appena sopra la barra in basso; con un popup aperto in alto, lontano dai pulsanti */
+.toast {
+  bottom: calc(84px + var(--safe-bottom)); display: flex; align-items: center; gap: 12px;
+  width: max-content; max-width: calc(100% - 32px); line-height: 1.35;
+}
+.toast-con-azione { padding: 6px 6px 6px 20px; }
+.toast-con-azione.toast-visible { pointer-events: auto; }
+.toast-azione {
+  flex: none; min-height: var(--tocco); padding: 8px 16px; border-radius: var(--pillola);
+  background: transparent; color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.8); font: inherit; font-size: 14px; font-weight: 700;
+}
+body.modal-aperto .toast { bottom: auto; top: calc(16px + env(safe-area-inset-top, 0px)); }
+
+/* Telefono: contenuto a 16 px dal bordo */
+@media (max-width: 767px) {
+  .app-screen { padding-left: 16px; padding-right: 16px; }
+  .app-header { padding-left: 16px; padding-right: 16px; }
+}
+
+/* Tablet e computer: popup alti al massimo quanto la finestra visibile, pulsanti lunghi quanto il testo
+   e sempre in vista in fondo, anche quando il contenuto scorre */
+@media (min-width: 700px) {
+  .modal-content { max-height: calc(100vh - 48px); max-height: calc(var(--alto-visibile, 100dvh) - 48px); }
+  .modal .form-buttons {
+    flex-direction: row; flex-wrap: wrap; gap: 12px;
+    position: sticky; bottom: calc(-24px - var(--safe-bottom)); z-index: 2; background: var(--bg);
+    padding: 12px 0 16px;
+  }
+  .modal .form-buttons > button { width: auto; min-width: 8rem; padding-left: 28px; padding-right: 28px; }
+}
+
+/* ============================================================
+   Le 5 scelte del 9 dicembre 2026: Home in riquadri brevi, barra delle azioni,
+   schede rinominate con icone disegnate, fisse con lo stato, categorie a pillola,
+   barra laterale da tablet in su
+   ============================================================ */
+:root { --larga-rail: 80px; --larga-barra: 240px; }
+
+/* Barra in basso: icone disegnate e scheda attiva evidenziata */
+.nav-btn { min-height: 56px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.nav-icon { display: grid; place-items: center; width: 44px; height: 28px; border-radius: var(--pillola); font-size: 0; transition: background 0.15s; }
+.nav-icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.nav-icon svg .nav-pieno { fill: currentColor; stroke: none; }
+.nav-btn.active { color: var(--primary-dark); }
+.nav-btn.active .nav-icon { background: var(--primary-soft); }
+.nav-btn.active .nav-label { font-weight: 700; }
+.nav-btn:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; border-radius: 12px; }
+
+/* Azioni rapide: «Detta una spesa» è l'unico pulsante pieno, «+ Spesa» a contorno */
+.azioni { display: none; gap: 8px; align-items: stretch; }
+.azioni .audio-btn { flex: 1 1 auto; min-width: 0; min-height: 52px; margin: 0; padding: 12px 20px; font-size: 16px; line-height: 1.25; }
+.azione-sec {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 52px; padding: 12px 20px; border-radius: var(--pillola);
+  background: var(--bg-2); color: var(--primary-dark); border: 1.5px solid var(--primary);
+  font: inherit; font-size: 16px; font-weight: 700; line-height: 1.25; cursor: pointer; white-space: nowrap;
+}
+.azione-sec > span { font-size: 20px; line-height: 1; }
+.azioni .audio-annulla { margin: 0; color: var(--danger); border-color: var(--danger); }
+.azioni .audio-annulla.hidden { display: none; }
+/* Durante la registrazione restano «Ferma e salva» e «Annulla» */
+.azioni:has(.audio-btn.registra) #top-add-btn { display: none; }
+@media (hover: hover) and (pointer: fine) { .azione-sec:hover { background: var(--primary-soft); } }
+.azione-sec:focus-visible, .azioni .audio-btn:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+
+/* Telefono: azioni fisse sopra la barra delle schede, solo in Oggi e Movimenti */
+@media (max-width: 767px) {
+  body[data-scheda="month-screen"] .azioni, body[data-scheda="movements-screen"] .azioni {
+    display: flex; position: fixed; left: 0; right: 0; z-index: 99;
+    bottom: calc(69px + var(--safe-bottom)); padding: 8px 16px;
+    background: rgba(250, 248, 245, 0.96); backdrop-filter: blur(12px); border-top: 1px solid var(--border);
+  }
+  body[data-scheda="month-screen"] .toast, body[data-scheda="movements-screen"] .toast { bottom: calc(148px + var(--safe-bottom)); }
+  .app-screen { padding-bottom: calc(180px + var(--safe-bottom)); }
+}
+
+/* Home: «Oggi» in cima a tutta larghezza, poi i riquadri brevi in una, due o tre colonne */
+.hero-card { margin-bottom: 12px; }
+#home-content .home-grid { display: grid; grid-template-columns: 1fr; gap: 16px; align-items: start; }
+#home-content .home-col + .home-col { margin-top: 0; }
+#home-content .home-col { gap: 16px; }
+@media (min-width: 768px) {
+  #home-content .home-grid.home-col-2 { grid-template-columns: 1fr 1fr; }
+  #home-content .home-grid.home-col-3 { grid-template-columns: repeat(3, 1fr); }
+}
+.giudizio { font-size: 17px; font-weight: 700; line-height: 1.3; margin: 0 0 4px; }
+.giudizio.st-ok { color: var(--primary-dark); }
+.giudizio.st-giallo { color: var(--giallo-testo); }
+.giudizio.st-over { color: var(--danger); }
+.giudizio-sub { font-size: 14px; color: var(--text-muted); line-height: 1.45; margin: 0 0 4px; }
+.cat-bar { position: relative; overflow: visible; height: 8px; }
+.cat-bar-fill { border-radius: 4px; }
+.cat-tacca { position: absolute; top: -4px; width: 2px; height: 16px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: 0.55; }
+.cat-row-head { gap: 8px; }
+.cat-amount { text-align: right; }
+.quadro-row.riga-giallo strong { color: var(--giallo-testo); }
+.riga-scad .scad-data { font-weight: 700; margin-right: 4px; }
+.riga-scad.riga-vicina .scad-data { color: var(--arancio-testo); }
+.riga-scad.riga-negativa .scad-data { color: var(--danger); }
+
+/* Dettaglio al tocco dentro un riquadro */
+.dettaglio { margin-top: 8px; border-top: 1px solid var(--border); }
+.dettaglio > summary {
+  list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: var(--tocco); padding: 10px 0 2px; cursor: pointer;
+  color: var(--primary-dark); font-size: 16px; font-weight: 600;
+}
+.dettaglio > summary::-webkit-details-marker { display: none; }
+.dettaglio > summary::after {
+  content: ''; flex: none; width: 9px; height: 9px; margin-right: 6px;
+  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg) translateY(-3px); transition: transform 0.15s;
+}
+.dettaglio[open] > summary::after { transform: rotate(-135deg) translateY(-2px); }
+.dettaglio > summary:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+.dettaglio-corpo { padding-top: 8px; }
+.dettaglio-corpo .pat-confronto { margin-top: 0; }
+.dettaglio-titolo { font-size: 16px; font-weight: 700; margin: 20px 0 8px; }
+
+/* Fisse: una riga per spesa, lo stato a parole e a colore, le azioni al tocco */
+.recurring-item, .recurring-item[data-id] { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 12px 16px; min-height: 64px; }
+.recurring-item:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+.recurring-item.inactive { opacity: 1; }
+.recurring-item.inactive .recurring-name, .recurring-item.inactive .recurring-amount { color: var(--text-muted); }
+.recurring-dx { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.recurring-amount { font-size: 17px; }
+.stato-fissa { font-size: 13px; font-weight: 700; line-height: 1.2; padding: 3px 10px; border-radius: var(--pillola); white-space: nowrap; }
+.stato-fissa.stato-ok { background: var(--ok-soft); color: var(--primary-dark); }
+.stato-fissa.stato-attesa { background: var(--bg-3); color: var(--text); }
+.stato-fissa.stato-giallo { background: var(--giallo-soft); color: var(--giallo-testo); }
+.stato-fissa.stato-spento { background: transparent; color: var(--text-muted); border: 1px solid var(--border-strong); }
+
+/* Aggiungi spesa: le 4 categorie più usate come pillole sopra la tendina */
+.cat-rapide { display: flex; flex-wrap: wrap; gap: 8px; }
+.cat-rapide:empty { display: none; }
+.cat-pillola {
+  display: inline-flex; align-items: center; gap: 8px; min-height: var(--tocco); padding: 8px 16px;
+  border-radius: var(--pillola); border: 1.5px solid var(--border-strong); background: var(--bg-2); color: var(--text);
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.cat-pillola .cat-dot { width: 10px; height: 10px; }
+.cat-pillola[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); color: var(--primary-dark); }
+.cat-pillola:focus-visible { outline: 3px solid var(--primary); outline-offset: 2px; }
+
+/* Da tablet in su: barra laterale sempre visibile, mai nascosta */
+@media (min-width: 768px) {
+  .bottom-nav {
+    position: fixed; top: 0; bottom: 0; left: 0; right: auto; margin: 0; max-width: none;
+    width: var(--larga-rail); display: flex; flex-direction: column; justify-content: flex-start; gap: 4px;
+    padding: 16px 6px calc(16px + var(--safe-bottom)); border-top: 0; border-right: 1px solid var(--border);
+    box-shadow: none; background: var(--bg-2);
+  }
+  .nav-btn { padding: 8px 2px; gap: 4px; }
+  #app-container { padding-left: var(--larga-rail); }
+  .app-header { max-width: 1000px; }
+  .app-screen { padding-bottom: 120px; }
+  /* Tablet in verticale: azioni in una barra in fondo all'area del contenuto, in Oggi e Movimenti */
+  body[data-scheda="month-screen"] .azioni, body[data-scheda="movements-screen"] .azioni {
+    display: flex; position: fixed; left: var(--larga-rail); right: 0; bottom: 0; z-index: 99; justify-content: center;
+    padding: 12px 24px calc(12px + var(--safe-bottom));
+    background: rgba(250, 248, 245, 0.96); backdrop-filter: blur(12px); border-top: 1px solid var(--border);
+  }
+  body[data-scheda="month-screen"] .azioni .audio-btn, body[data-scheda="movements-screen"] .azioni .audio-btn { flex: 0 1 auto; min-width: 16rem; }
+  .toast { left: calc(50% + var(--larga-rail) / 2); }
+  body[data-scheda="month-screen"] .toast, body[data-scheda="movements-screen"] .toast { bottom: calc(92px + var(--safe-bottom)); }
+  body:not([data-scheda="month-screen"]):not([data-scheda="movements-screen"]) .toast { bottom: calc(24px + var(--safe-bottom)); }
+}
+
+/* Tablet in orizzontale e computer: barra laterale estesa, con le azioni in cima, in ogni scheda */
+@media (min-width: 1024px) {
+  .bottom-nav { width: var(--larga-barra); padding: 168px 16px calc(16px + var(--safe-bottom)); gap: 4px; }
+  .nav-btn { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 48px; padding: 4px 12px 4px 4px; border-radius: var(--pillola); }
+  .nav-btn .nav-label { font-size: 16px; text-align: left; }
+  .nav-icon { width: 40px; height: 40px; }
+  @media (hover: hover) and (pointer: fine) { .nav-btn:not(.active):hover { background: var(--bg-3); color: var(--text); } }
+  .nav-btn.active { background: var(--primary-soft); }
+  #app-container { padding-left: var(--larga-barra); }
+  .azioni, body[data-scheda] .azioni {
+    display: flex; flex-direction: column; position: fixed; top: 0; left: 0; right: auto; bottom: auto; z-index: 101;
+    width: var(--larga-barra); padding: 24px 16px 16px; gap: 8px; background: transparent; backdrop-filter: none; border: 0;
+  }
+  body[data-scheda] .azioni .audio-btn { flex: none; min-width: 0; width: 100%; }
+  .azioni .azione-sec { width: 100%; }
+  .toast, body[data-scheda] .toast { left: calc(50% + var(--larga-barra) / 2); bottom: calc(24px + var(--safe-bottom)); }
+  .app-screen { padding-bottom: 64px; }
+}
+/* Barre del mese: il nome resta su una riga, l'importo va a capo a destra se non c'è spazio */
+.quadro-box .cat-row-head { flex-wrap: wrap; row-gap: 2px; }
+.quadro-box .cat-name { white-space: nowrap; }
+.quadro-box .cat-amount { margin-left: auto; }
+/* Tablet e computer: «Detta una spesa» lungo quanto il testo, non a tutta larghezza */
+@media (min-width: 768px) and (max-width: 1023px) {
+  body[data-scheda] .azioni .audio-btn { width: auto; flex: none; min-width: 16rem; }
+}
+/* Aggiungi spesa: il titolo «Categoria» sopra le pillole, come le etichette degli altri campi */
+.campo-categoria { display: flex; flex-direction: column; gap: 6px; }
+.campo-titolo { font-size: 14px; color: var(--text-muted); font-weight: 600; }
+/* Un elemento raggiunto col Tab non finisce sotto le barre fisse */
+@media (max-width: 767px) { html { scroll-padding-bottom: calc(150px + var(--safe-bottom)); } }
+@media (min-width: 768px) and (max-width: 1023px) { html { scroll-padding-bottom: calc(96px + var(--safe-bottom)); } }
+/* X dei popup: segno di almeno 14x14 px (Misure minime) */
+.modal-x { font-size: 36px; font-weight: 400; padding-bottom: 3px; }
+/* Tablet in verticale: contenuto largo almeno l'83% dello schermo accanto alla barra stretta */
+@media (min-width: 768px) and (max-width: 1023px) { .app-screen { padding-left: 20px; padding-right: 20px; } .app-header { padding-left: 20px; padding-right: 20px; } }
+/* Barre del mese: nome e stato in alto, quanto resta sotto la barra */
+.quadro-box .cat-row-head .cat-stato { margin: 0 0 0 auto; font-size: 14px; }
+.cat-resta { font-size: 15px; color: var(--text); margin-top: 6px; }
+.cat-resta strong { font-weight: 700; }
+/* Revisione indipendente: aggiornamento e coda dentro la card, soldi in una riga, Regole a parole */
+.hero-agg { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 10px; font-size: 14px; }
+.hero-agg:empty, .hero-agg:has(> span:empty):has(> .hero-coda.hidden) { display: none; }
+.hero-coda {
+  display: inline-flex; align-items: center; min-height: var(--tocco); padding: 8px 16px; border-radius: var(--pillola);
+  background: #fff; color: var(--primary-dark); border: 0; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.hero-coda.hidden { display: none; }
+.hero-coda::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--arancio); margin-right: 8px; }
+.hero-coda:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.soldi-riga { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; font-size: 16px; line-height: 1.5; margin: 0; }
+.soldi-riga strong { font-weight: 800; margin-left: 4px; }
+.soldi-riga .st-ok, .soldi-riga .st-over { flex-basis: 100%; font-size: 14px; font-weight: 700; }
+.soldi-riga .st-ok { color: var(--primary-dark); }
+.soldi-riga .st-over { color: var(--danger); }
+.quadro-row.riga-parole strong { font-weight: 600; color: var(--text); text-align: right; }
+.regole-testo { font-size: 16px; line-height: 1.6; margin: 0 0 8px; }
+.importo, .quadro-row strong, .recurring-amount, .cat-resta strong, .soldi-riga strong, .hero-value { font-variant-numeric: tabular-nums; }
+
+/* Testata allineata al contenuto da 1024 px */
+@media (min-width: 1024px) { .app-header { padding-left: 28px; padding-right: 28px; } }
+/* Da 1180 px (tablet in orizzontale e computer): card del giorno bassa e orizzontale, numero a sinistra e dettagli a destra */
+@media (min-width: 1180px) {
+  .hero-card {
+    display: grid; grid-template-columns: minmax(16rem, auto) 1fr; column-gap: 32px; align-items: center;
+    grid-template-areas: "top sub" "val pace" "val agg";
+  }
+  .hero-top { grid-area: top; }
+  .hero-value { grid-area: val; align-self: start; }
+  .hero-sub { grid-area: sub; margin-top: 0; }
+  .hero-pace { grid-area: pace; margin-top: 8px; }
+  .hero-agg { grid-area: agg; margin-top: 8px; }
+}
+
+/* Movimento ridotto: popup e avvisi compaiono senza scorrere */
+@media (prefers-reduced-motion: reduce) {
+  .toast, .modal, .modal-content, .cat-bar-fill, .nav-icon, .dettaglio > summary::after { transition: none !important; animation: none !important; }
+}
+.quadro-row.riga-frase { display: block; }
+/* Computer: azioni della barra laterale compatte, alte 48 px come gli altri pulsanti */
+@media (min-width: 1024px) { body[data-scheda] .azioni .audio-btn, .azioni .azione-sec { min-height: 48px; padding-top: 10px; padding-bottom: 10px; } .bottom-nav { padding-top: 160px; } }
+/* I tuoi soldi: due mezze colonne, etichetta sopra e numero sotto, su una riga a ogni larghezza */
+.soldi-riga { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
+.soldi-riga > span:not(.st-ok):not(.st-over) { display: flex; flex-direction: column; font-size: 14px; color: var(--text-muted); }
+.soldi-riga > span strong { margin-left: 0; font-size: 20px; color: var(--text); }
+.soldi-riga .st-ok, .soldi-riga .st-over { grid-column: 1 / -1; margin-top: 4px; }

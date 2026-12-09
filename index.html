@@ -46,7 +46,7 @@
 
   <main id="app-container" class="hidden">
     <header class="app-header">
-      <div class="header-title" id="header-title">Budget</div>
+      <div class="header-title" id="header-title">Oggi</div>
       <div id="sync-indicator" class="sync-indicator sync-syncing" title="Stato della sincronizzazione">
         <span class="sync-dot"></span>
         <span id="sync-text" class="sync-text">...</span>
@@ -55,16 +55,6 @@
 
     <!-- DASHBOARD MESE (schermata principale) -->
     <section id="month-screen" class="screen app-screen active">
-      <div class="top-actions">
-        <button id="top-add-btn" class="top-add-btn">+ Aggiungi spesa</button>
-        <button id="coda-open-btn" class="top-add-btn top-coda-btn">Da processare</button>
-      </div>
-      <button id="audio-btn" class="audio-btn" type="button" aria-live="polite">
-        <span class="audio-icona" aria-hidden="true"></span>
-        <span id="audio-testo">Registra audio</span>
-      </button>
-      <button id="coda-banner" class="coda-banner hidden" type="button"></button>
-
       <div class="hero-card">
         <div class="hero-top">
           <div class="hero-label" id="hero-label">Oggi puoi spendere</div>
@@ -73,6 +63,7 @@
         <div class="hero-value" id="hero-residuo">&mdash;</div>
         <div class="hero-sub" id="hero-sub">&mdash;</div>
         <div class="hero-pace hidden" id="hero-pace"></div>
+        <div class="hero-agg"><span id="hero-agg"></span><button id="coda-banner" class="hero-coda hidden" type="button"></button></div>
       </div>
 
       <div id="home-content"></div>
@@ -85,6 +76,7 @@
         <h2 id="month-label">&mdash;</h2>
         <button id="next-month" class="month-nav" aria-label="Mese successivo">&rsaquo;</button>
       </div>
+      <button type="button" class="btn-link torna-mese hidden">Torna a questo mese</button>
       <div class="movements-filters">
         <select id="movements-category-filter">
           <option value="">Tutte le categorie</option>
@@ -103,7 +95,7 @@
 
     <!-- RICORRENTI / ABBONAMENTI -->
     <section id="recurring-screen" class="screen app-screen">
-      <p class="screen-intro">Spese previste ogni mese, dalla più cara. Restano «da pagare» finché Claude non registra il pagamento.</p>
+      <p class="screen-intro" id="fisse-intro">Spese previste ogni mese, dalla più cara. Restano «da pagare» finché Claude non registra il pagamento. Tocca una spesa per modificarla, saltarla o disattivarla.</p>
 
       <div id="recurring-list" class="recurring-list"></div>
       <details class="card add-fissa">
@@ -132,13 +124,14 @@
         <h2 id="diagnosi-month">&mdash;</h2>
         <button id="diagnosi-next" class="month-nav" aria-label="Mese successivo">&rsaquo;</button>
       </div>
+      <button type="button" class="btn-link torna-mese hidden">Torna a questo mese</button>
       <div id="diagnosi-content"></div>
     </section>
 
     <!-- MODAL: Da processare -->
     <div id="coda-modal" class="modal hidden">
       <div class="modal-content">
-        <h2>Da processare</h2>
+        <div class="modal-head"><h2>Da processare</h2><button type="button" class="modal-x" aria-label="Chiudi">&times;</button></div>
         <p class="modal-hint">Lascia qui una nota, una foto o un audio. Quando Claude è disponibile, digli «processa tutto».</p>
         <form id="coda-form">
           <label>
@@ -160,7 +153,7 @@
     <!-- MODAL: Aggiungi spesa -->
     <div id="add-modal" class="modal hidden">
       <div class="modal-content">
-        <h2 id="add-title">Aggiungi spesa</h2>
+        <div class="modal-head"><h2 id="add-title">Aggiungi spesa</h2><button type="button" class="modal-x" aria-label="Chiudi">&times;</button></div>
         <form id="add-form" class="add-form-modal">
           <label>
             <span>Data</span>
@@ -170,8 +163,12 @@
             <span>Importo (&euro;)</span>
             <input type="number" step="0.01" min="0" id="add-amount" required inputmode="decimal" placeholder="0,00" />
           </label>
+          <div class="campo-categoria">
+            <span class="campo-titolo" id="add-cat-titolo">Categoria</span>
+            <div id="add-cat-rapide" class="cat-rapide" role="group" aria-labelledby="add-cat-titolo"></div>
+          </div>
           <label>
-            <span>Categoria</span>
+            <span>Oppure scegli fra tutte</span>
             <select id="add-category" required>
               <option value="">Seleziona...</option>
             </select>
@@ -191,9 +188,11 @@
           </label>
           <div class="form-buttons">
             <button type="submit" id="add-submit" class="btn-primary">Salva spesa</button>
-            <button type="button" id="open-split-btn" class="btn-secondary">Dividi scontrino</button>
             <button type="button" id="cancel-add" class="btn-secondary">Annulla</button>
           </div>
+          <button type="button" id="open-split-btn" class="btn-link">Dividi lo scontrino in più categorie</button>
+          <button type="button" id="coda-open-btn" class="btn-link">Lascia una nota o una foto per Claude</button>
+          <button type="button" id="delete-add" class="btn-link btn-link-danger hidden">Elimina spesa</button>
         </form>
       </div>
     </div>
@@ -201,7 +200,7 @@
     <!-- MODAL: Modifica spesa ricorrente -->
     <div id="edit-recurring-modal" class="modal hidden">
       <div class="modal-content">
-        <h2>Modifica spesa fissa</h2>
+        <div class="modal-head"><h2>Modifica spesa fissa</h2><button type="button" class="modal-x" aria-label="Chiudi">&times;</button></div>
         <form id="edit-rec-form" class="add-form-modal">
           <label><span>Nome</span>
             <input type="text" id="edit-rec-name" required maxlength="50" />
@@ -219,9 +218,11 @@
           </label>
           <div class="form-buttons">
             <button type="submit" class="btn-primary">Salva modifiche</button>
-            <button type="button" id="delete-edit-rec" class="btn-secondary btn-danger-text">Elimina</button>
             <button type="button" id="cancel-edit-rec" class="btn-secondary">Annulla</button>
           </div>
+          <button type="button" id="salta-edit-rec" class="btn-link">Salta il pagamento di questo mese</button>
+          <button type="button" id="toggle-edit-rec" class="btn-link">Disattiva questa spesa fissa</button>
+          <button type="button" id="delete-edit-rec" class="btn-link btn-link-danger">Elimina questa spesa fissa</button>
         </form>
       </div>
     </div>
@@ -229,40 +230,50 @@
     <!-- MODAL: Split scontrino -->
     <div id="split-modal" class="modal hidden">
       <div class="modal-content">
-        <h2>Dividi scontrino</h2>
+        <div class="modal-head"><h2>Dividi scontrino</h2><button type="button" class="modal-x" aria-label="Chiudi">&times;</button></div>
         <p class="modal-hint">Dividi uno scontrino in pi&ugrave; categorie. La data e la nota sono quelle della schermata Aggiungi spesa.</p>
         <div id="split-header" class="split-header"></div>
         <div id="split-rows"></div>
         <button type="button" id="add-split-row" class="btn-secondary">+ Aggiungi riga</button>
         <div class="split-total">Totale scontrino: <span id="split-total-amount">0,00</span> &euro;</div>
         <div class="form-buttons">
-          <button type="button" id="cancel-split" class="btn-secondary">Annulla</button>
           <button type="button" id="save-split" class="btn-primary">Salva suddivisione</button>
+          <button type="button" id="cancel-split" class="btn-secondary">Annulla</button>
         </div>
       </div>
     </div>
 
 
-    <nav class="bottom-nav">
-      <button data-screen="month-screen" class="nav-btn active">
-        <span class="nav-icon">&equiv;</span>
-        <span class="nav-label">Budget</span>
+    <!-- Azioni rapide: in basso sopra le schede sul telefono, in cima alla barra laterale da tablet -->
+    <div id="azioni" class="azioni">
+      <button id="audio-btn" class="audio-btn" type="button" aria-live="polite">
+        <span class="audio-icona" aria-hidden="true"></span>
+        <span id="audio-testo">Detta una spesa</span>
       </button>
-      <button data-screen="movements-screen" class="nav-btn">
-        <span class="nav-icon">&#8645;</span>
+      <button id="audio-annulla" class="azione-sec audio-annulla hidden" type="button">Annulla</button>
+      <button id="top-add-btn" class="azione-sec" type="button"><span aria-hidden="true">+</span> Spesa</button>
+    </div>
+
+    <nav class="bottom-nav" aria-label="Sezioni">
+      <button type="button" data-screen="month-screen" class="nav-btn active" aria-current="page">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.6" class="nav-pieno"/></svg></span>
+        <span class="nav-label">Oggi</span>
+      </button>
+      <button type="button" data-screen="movements-screen" class="nav-btn">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.3" class="nav-pieno"/><circle cx="4.5" cy="12" r="1.3" class="nav-pieno"/><circle cx="4.5" cy="18" r="1.3" class="nav-pieno"/></svg></span>
         <span class="nav-label">Movimenti</span>
       </button>
-      <button data-screen="recurring-screen" class="nav-btn">
-        <span class="nav-icon">&#8635;</span>
+      <button type="button" data-screen="recurring-screen" class="nav-btn">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9A8 8 0 0 0 5 7.5M4.5 15A8 8 0 0 0 19 16.5"/><path d="M5 3.5v4h4M19 20.5v-4h-4"/></svg></span>
         <span class="nav-label">Fisse</span>
       </button>
-      <button data-screen="diagnosi-screen" class="nav-btn">
-        <span class="nav-icon">&#9636;</span>
-        <span class="nav-label">Diagnosi</span>
+      <button type="button" data-screen="diagnosi-screen" class="nav-btn">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16"/><rect x="5.5" y="11" width="3.5" height="6.5" rx="1"/><rect x="10.5" y="6" width="3.5" height="11.5" rx="1"/><rect x="15.5" y="13" width="3.5" height="4.5" rx="1"/></svg></span>
+        <span class="nav-label">Il mese</span>
       </button>
-      <button data-screen="budget-screen" class="nav-btn">
-        <span class="nav-icon">?</span>
-        <span class="nav-label">Come funziona</span>
+      <button type="button" data-screen="budget-screen" class="nav-btn">
+        <span class="nav-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5V20"/></svg></span>
+        <span class="nav-label">Regole</span>
       </button>
     </nav>
 

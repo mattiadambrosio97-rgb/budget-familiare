@@ -112,9 +112,8 @@ const BudgetCoda = (function () {
       .sort((a, b) => b.createdAt - a.createdAt);
     const banner = document.getElementById('coda-banner');
     if (banner) {
-      banner.textContent = voci.length === 1
-        ? '1 voce da processare: non è inclusa nei calcoli. Tocca per vederla.'
-        : voci.length + ' voci da processare: non sono incluse nei calcoli. Tocca per vederle.';
+      banner.textContent = voci.length === 1 ? '1 voce da processare' : voci.length + ' voci da processare';
+      banner.setAttribute('aria-label', banner.textContent + ', non ancora nei calcoli: apri «Da processare»');
       banner.classList.toggle('hidden', voci.length === 0);
     }
     const lista = document.getElementById('coda-list');
@@ -144,11 +143,14 @@ const BudgetCoda = (function () {
   let pezzi = [];
   let inizio = 0;
   let timer = null;
+  let scarta = false;
 
   function statoAudio(registra, testo) {
     const btn = document.getElementById('audio-btn');
     btn.classList.toggle('registra', registra);
     document.getElementById('audio-testo').textContent = testo;
+    const annulla = document.getElementById('audio-annulla');
+    if (annulla) annulla.classList.toggle('hidden', !registra);
   }
 
   function formatoAudio() {
@@ -185,14 +187,16 @@ const BudgetCoda = (function () {
       registratore = new MediaRecorder(flusso);
     }
     pezzi = [];
+    scarta = false;
     registratore.ondataavailable = e => { if (e.data && e.data.size) pezzi.push(e.data); };
     registratore.onstop = () => salvaAudio(flusso);
     registratore.start();
     inizio = Date.now();
-    statoAudio(true, 'Tocca per fermare · 0:00');
+    const massimo = durata(AUDIO_MAX_SEC);
+    statoAudio(true, 'Ferma e salva · 0:00 di ' + massimo);
     timer = setInterval(() => {
       const sec = (Date.now() - inizio) / 1000;
-      statoAudio(true, 'Tocca per fermare · ' + durata(sec));
+      statoAudio(true, 'Ferma e salva · ' + durata(Math.min(sec, AUDIO_MAX_SEC)) + ' di ' + massimo);
       if (sec >= AUDIO_MAX_SEC) fermaAudio();
     }, 250);
   }
@@ -207,7 +211,8 @@ const BudgetCoda = (function () {
     const sec = (Date.now() - inizio) / 1000;
     const tipo = (registratore && registratore.mimeType) || (pezzi[0] && pezzi[0].type) || 'audio/webm';
     registratore = null;
-    statoAudio(false, 'Registra audio');
+    statoAudio(false, 'Detta una spesa');
+    if (scarta) { scarta = false; pezzi = []; showToast('Registrazione annullata'); return; }
     if (sec < 1 || !pezzi.length) { showToast('Audio troppo corto. Riprova.', true); return; }
     try {
       const audio = await leggiComeDataUrl(new Blob(pezzi, { type: tipo }));
@@ -256,6 +261,11 @@ const BudgetCoda = (function () {
     document.getElementById('coda-close').addEventListener('click', chiudi);
     document.getElementById('audio-btn').addEventListener('click', function () {
       if (registratore) fermaAudio(); else avviaAudio();
+    });
+    document.getElementById('audio-annulla').addEventListener('click', function () {
+      if (!registratore) return;
+      scarta = true;
+      fermaAudio();
     });
     document.getElementById('coda-foto').addEventListener('change', async function (e) {
       const file = e.target.files[0];
