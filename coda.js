@@ -1,4 +1,5 @@
-// Coda «Da processare»: note e foto lasciate nell'app quando Claude non è raggiungibile.
+// Coda «Da processare»: note, foto e audio lasciati nell'app quando Claude non è raggiungibile.
+// Audio e foto stanno in /budget-inbox/audio e /budget-inbox/foto, separati dalle voci.
 // Offline restano in IndexedDB sul telefono; con la rete salgono su /budget-inbox.
 // Sta fuori da /budget, così le foto non appesantiscono la sincronizzazione.
 // Claude le legge con budget_dati.py (coda-scarica) e le toglie dopo averle registrate.
@@ -86,8 +87,10 @@ const BudgetCoda = (function () {
       if (token) {
         for (const voce of await leggiLocali()) {
           if (voce.photo) await richiesta('/foto/' + voce.id, token, 'PUT', voce.photo);
+          if (voce.audio) await richiesta('/audio/' + voce.id, token, 'PUT', voce.audio);
           await richiesta('/voci/' + voce.id, token, 'PUT', {
-            id: voce.id, createdAt: voce.createdAt, text: voce.text, hasPhoto: !!voce.photo
+            id: voce.id, createdAt: voce.createdAt, text: voce.text || '', hasPhoto: !!voce.photo,
+            hasAudio: !!voce.audio, audioSec: voce.audioSec || 0
           });
           await togliLocale(voce.id);
         }
@@ -104,7 +107,7 @@ const BudgetCoda = (function () {
   async function aggiornaVista() {
     let locali = [];
     try { locali = await leggiLocali(); } catch (e) {}
-    const voci = locali.map(v => ({ id: v.id, createdAt: v.createdAt, text: v.text, hasPhoto: !!v.photo, locale: true }))
+    const voci = locali.map(v => ({ id: v.id, createdAt: v.createdAt, text: v.text, hasPhoto: !!v.photo, hasAudio: !!v.audio, audioSec: v.audioSec, locale: true }))
       .concat(remote.filter(r => !locali.some(l => l.id === r.id)))
       .sort((a, b) => b.createdAt - a.createdAt);
     const banner = document.getElementById('coda-banner');
@@ -118,11 +121,106 @@ const BudgetCoda = (function () {
     if (!lista) return;
     lista.innerHTML = voci.length ? voci.map(v =>
       '<div class="coda-item"><div class="coda-testo">' +
-      '<div>' + (escapeHtml(v.text) || '<em>Solo foto</em>') + '</div>' +
+      '<div>' + (escapeHtml(v.text) || (v.hasAudio ? '<em>Audio di ' + durata(v.audioSec) + '</em>' : '<em>Solo foto</em>')) + '</div>' +
       '<div class="coda-meta">' + new Date(v.createdAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) +
-      (v.hasPhoto ? ' · con foto' : '') + (v.locale ? ' · sul telefono, in attesa di connessione' : '') + '</div></div>' +
+      (v.hasPhoto ? ' · con foto' : '') + (v.hasAudio && v.text ? ' · con audio' : '') + (v.locale ? ' · sul telefono, in attesa di connessione' : '') + '</div></div>' +
       '<button type="button" class="btn-small btn-danger" data-coda-id="' + escapeHtml(v.id) + '" aria-label="Elimina">&times;</button></div>'
     ).join('') : '<p class="empty-msg">Niente da processare.</p>';
+  }
+
+  function durata(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+
+  function nuovoId() {
+    return 'c' + Date.now() + Math.random().toString(36).slice(2, 8);
+  }
+
+  // Registrazione audio: un tocco avvia, un tocco ferma e mette in coda.
+  // Massimo 60 secondi; a 32 kbit/s l'audio pesa circa 240 KB.
+  const AUDIO_MAX_SEC = 60;
+  let registratore = null;
+  let pezzi = [];
+  let inizio = 0;
+  let timer = null;
+
+  function statoAudio(registra, testo) {
+    const btn = document.getElementById('audio-btn');
+    btn.classList.toggle('registra', registra);
+    document.getElementById('audio-testo').textContent = testo;
+  }
+
+  function formatoAudio() {
+    const formati = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+    if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) return '';
+    return formati.find(f => MediaRecorder.isTypeSupported(f)) || '';
+  }
+
+  const leggiComeDataUrl = blob => new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+
+  async function avviaAudio() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('Questo telefono non permette di registrare audio dall\'app.', true);
+      return;
+    }
+    let flusso;
+    try {
+      flusso = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      showToast('Serve il permesso per il microfono.', true);
+      return;
+    }
+    const formato = formatoAudio();
+    const opzioni = { audioBitsPerSecond: 32000 };
+    if (formato) opzioni.mimeType = formato;
+    try {
+      registratore = new MediaRecorder(flusso, opzioni);
+    } catch (e) {
+      registratore = new MediaRecorder(flusso);
+    }
+    pezzi = [];
+    registratore.ondataavailable = e => { if (e.data && e.data.size) pezzi.push(e.data); };
+    registratore.onstop = () => salvaAudio(flusso);
+    registratore.start();
+    inizio = Date.now();
+    statoAudio(true, 'Tocca per fermare · 0:00');
+    timer = setInterval(() => {
+      const sec = (Date.now() - inizio) / 1000;
+      statoAudio(true, 'Tocca per fermare · ' + durata(sec));
+      if (sec >= AUDIO_MAX_SEC) fermaAudio();
+    }, 250);
+  }
+
+  function fermaAudio() {
+    if (timer) { clearInterval(timer); timer = null; }
+    if (registratore && registratore.state !== 'inactive') registratore.stop();
+  }
+
+  async function salvaAudio(flusso) {
+    flusso.getTracks().forEach(t => t.stop());
+    const sec = (Date.now() - inizio) / 1000;
+    const tipo = (registratore && registratore.mimeType) || (pezzi[0] && pezzi[0].type) || 'audio/webm';
+    registratore = null;
+    statoAudio(false, 'Registra audio');
+    if (sec < 1 || !pezzi.length) { showToast('Audio troppo corto. Riprova.', true); return; }
+    try {
+      const audio = await leggiComeDataUrl(new Blob(pezzi, { type: tipo }));
+      await salvaLocale({ id: nuovoId(), createdAt: Date.now(), text: '', audio: audio, audioSec: Math.round(sec) });
+    } catch (e) {
+      showToast('Audio non salvato. Riprova.', true);
+      return;
+    } finally {
+      pezzi = [];
+    }
+    showToast('Audio in coda: lo registra Claude');
+    await aggiornaVista();
+    sincronizza();
   }
 
   function chiudi() {
@@ -139,7 +237,7 @@ const BudgetCoda = (function () {
       if (remote.some(v => v.id === id)) {
         const token = await tokenParam();
         if (!token) { showToast('Serve una connessione per eliminarla.', true); return; }
-        await richiesta('', token, 'PATCH', { ['voci/' + id]: null, ['foto/' + id]: null });
+        await richiesta('', token, 'PATCH', { ['voci/' + id]: null, ['foto/' + id]: null, ['audio/' + id]: null });
         remote = remote.filter(v => v.id !== id);
       }
       await aggiornaVista();
@@ -156,6 +254,9 @@ const BudgetCoda = (function () {
     document.getElementById('coda-open-btn').addEventListener('click', apri);
     document.getElementById('coda-banner').addEventListener('click', apri);
     document.getElementById('coda-close').addEventListener('click', chiudi);
+    document.getElementById('audio-btn').addEventListener('click', function () {
+      if (registratore) fermaAudio(); else avviaAudio();
+    });
     document.getElementById('coda-foto').addEventListener('change', async function (e) {
       const file = e.target.files[0];
       fotoScelta = null;
@@ -173,7 +274,7 @@ const BudgetCoda = (function () {
       const text = document.getElementById('coda-testo').value.trim();
       if (!text && !fotoScelta) { showToast('Scrivi una nota o aggiungi una foto.', true); return; }
       try {
-        await salvaLocale({ id: 'c' + Date.now() + Math.random().toString(36).slice(2, 8), createdAt: Date.now(), text: text, photo: fotoScelta });
+        await salvaLocale({ id: nuovoId(), createdAt: Date.now(), text: text, photo: fotoScelta });
       } catch (err) {
         showToast('Voce non salvata. Riprova.', true);
         return;

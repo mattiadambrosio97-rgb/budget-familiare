@@ -59,6 +59,10 @@
         <button id="top-add-btn" class="top-add-btn">+ Aggiungi spesa</button>
         <button id="coda-open-btn" class="top-add-btn top-coda-btn">Da processare</button>
       </div>
+      <button id="audio-btn" class="audio-btn" type="button" aria-live="polite">
+        <span class="audio-icona" aria-hidden="true"></span>
+        <span id="audio-testo">Registra audio</span>
+      </button>
       <button id="coda-banner" class="coda-banner hidden" type="button"></button>
 
       <div class="hero-card">
@@ -135,7 +139,7 @@
     <div id="coda-modal" class="modal hidden">
       <div class="modal-content">
         <h2>Da processare</h2>
-        <p class="modal-hint">Lascia qui una nota o una foto. Quando Claude è disponibile, digli «processa tutto».</p>
+        <p class="modal-hint">Lascia qui una nota, una foto o un audio. Quando Claude è disponibile, digli «processa tutto».</p>
         <form id="coda-form">
           <label>
             <span>Nota</span>

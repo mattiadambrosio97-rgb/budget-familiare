@@ -837,6 +837,29 @@ select { appearance: none; -webkit-appearance: none; background-image: url("data
   cursor: pointer;
 }
 .coda-banner.hidden { display: none; }
+.audio-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  margin: 8px 0 12px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: #fff;
+  font: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.audio-btn:disabled { opacity: 0.6; cursor: default; }
+.audio-icona { width: 14px; height: 14px; border-radius: 50%; background: #fff; flex: none; }
+.audio-btn.registra { background: var(--danger); }
+.audio-btn.registra .audio-icona { border-radius: 3px; animation: pulse 0.8s ease-in-out infinite; }
 #coda-testo {
   width: 100%;
   padding: 10px 12px;

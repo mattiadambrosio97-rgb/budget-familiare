@@ -7,14 +7,14 @@ Indirizzo: https://mattiadambrosio97-rgb.github.io/budget-familiare/
 - **Il sistema**: portafoglio (Fineco più i contanti, esclusa la busta degli sfizi personali di Mattia) da 1.370 € al mese e cassaforte (Tinaba) per imposta, scadenze e risparmio. Il primo del mese un solo bonifico, calcolato da Claude, riporta il portafoglio a 1.370 €.
 - **Le spese si registrano in chat con Claude**: una frase, la foto di uno scontrino, uno screenshot di Fineco o un estratto. Claude usa la skill `budget-familiare` (`references/registra-movimenti.md`).
 - **L’app mostra i numeri**: quanto puoi spendere oggi in spese libere, le barre di spesa e benzina, il mese, la cassaforte, le scadenze e le entrate attese. La pagina «Come funziona» mostra budget, fisse e scadenze in sola lettura.
-- **Se Claude non è raggiungibile**: in app «Da processare» lasci una nota o una foto; poi a Claude dici «processa tutto».
+- **Se Claude non è raggiungibile**: in app «Da processare» lasci una nota o una foto, oppure tocchi «Registra audio» e detti la spesa (un tocco avvia, un tocco ferma, massimo 60 secondi); poi a Claude dici «processa tutto», e Claude trascrive gli audio con Whisper sul PC.
 - **Il modulo manuale** resta come riserva e funziona anche offline.
 
 ## Come funziona
 
 - `index.html`, `app.js`, `styles.css`, `sw.js`: la PWA, pubblicata su GitHub Pages.
 - `calcoli.js`: tutti i calcoli (`quadro`, `bonificoInizioMese`, `diagnosi`), usati dall’app e dallo script. Test: `node --test test/calcoli.test.mjs`.
-- `coda.js`: la coda offline. Dati su `/budget-inbox` (voci e foto separate).
+- `coda.js`: la coda offline e la registrazione audio. Dati su `/budget-inbox`: voci, foto e audio in nodi separati.
 - `C:\Users\matti\.claude\skills\budget-familiare\scripts\budget_dati.py`: lettura e scrittura da chat.
 - Firebase `/budget`: ogni chiave è una stringa JSON, con `_ts` globale.
   - `movements`, `recurring`: scritte dall’app e dallo script, con merge per id.
