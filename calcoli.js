@@ -1,7 +1,7 @@
 // Calcoli del Budget: funzioni pure, usate dall'app e, via Node, da budget_dati.py.
 // Una sola fonte per i numeri mostrati nell'app e per quelli scritti in chat.
 //
-// Il sistema (deciso con Mattia il 22/11/2026):
+// Il sistema:
 // - portafoglio Fineco + contanti: 1.370 € al mese per definizione; le spese registrate
 //   si contano contro quel budget (spese libere, spesa e casa, benzina, fisse);
 // - cassaforte Tinaba: tasse, auto, regali, salute, scadenze e risparmio;

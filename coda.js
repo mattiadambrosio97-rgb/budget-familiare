@@ -11,11 +11,12 @@ const BudgetCoda = (function () {
   const PESO_MAX = 300 * 1024;
   let fotoScelta = null;
   let remote = [];
-  let inCorso = false;
+  let inCorso=false, repeat=false;
 
   function apriDb() {
     return new Promise((resolve, reject) => {
-      const req = indexedDB.open(DB_NAME, 1);
+      if(!storageKey)return reject(Error());
+      const req = indexedDB.open(DB_NAME+":"+storageKey, 1);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: 'id' });
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -37,13 +38,15 @@ const BudgetCoda = (function () {
   const togliLocale = id => operazione('readwrite', s => s.delete(id));
 
   async function tokenParam() {
-    if (typeof firebase === 'undefined' || !firebase.auth || !firebase.auth().currentUser) return null;
-    return '?auth=' + await firebase.auth().currentUser.getIdToken();
+    if (typeof firebase === 'undefined' || !firebase.auth || !client.auth().currentUser) return null;
+    if(!navigator.onLine)return null;
+    return '?auth=' + await client.auth().currentUser.getIdToken();
   }
 
   async function richiesta(percorso, token, metodo, corpo) {
+    if(!storageKey||!client.auth().currentUser)throw Error();
     const r = await fetch(BASE + percorso + '.json' + token, {
-      method: metodo || 'GET',
+      method: metodo || 'GET',cache:'no-store',signal:AbortSignal.timeout(20000),
       headers: { 'Content-Type': 'application/json' },
       body: corpo === undefined ? undefined : JSON.stringify(corpo)
     });
@@ -78,28 +81,35 @@ const BudgetCoda = (function () {
     }
   }
 
-  // La foto sale prima della voce: Claude non trova mai una voce senza la sua foto.
+  // Un solo PATCH atomico per allegati e voce. Ritentiamo sempre con lo stesso ID.
   async function sincronizza() {
-    if (inCorso) return;
+    if (!storageKey) return;
+    if(inCorso){repeat=true;return}
     inCorso = true;
     try {
       const token = await tokenParam();
+      if(!token)$('retry-inbox').hidden=false;
       if (token) {
         for (const voce of await leggiLocali()) {
-          if (voce.photo) await richiesta('/foto/' + voce.id, token, 'PUT', voce.photo);
-          if (voce.audio) await richiesta('/audio/' + voce.id, token, 'PUT', voce.audio);
-          await richiesta('/voci/' + voce.id, token, 'PUT', {
-            id: voce.id, createdAt: voce.createdAt, text: voce.text || '', hasPhoto: !!voce.photo,
-            hasAudio: !!voce.audio, audioSec: voce.audioSec || 0
-          });
+          const patch={};
+          if(voce.photo)patch['foto/'+voce.id]=voce.photo;
+          if(voce.audio)patch['audio/'+voce.id]=voce.audio;
+          patch['voci/'+voce.id]={
+            id:voce.id,createdAt:voce.createdAt,text:voce.text||'',hasPhoto:!!voce.photo,
+            hasAudio:!!voce.audio,audioSec:voce.audioSec||0
+          };
+          await richiesta('',token,'PATCH',patch);
+
           await togliLocale(voce.id);
         }
         remote = Object.values(await richiesta('/voci', token) || {});
+        $('retry-inbox').hidden=true;
       }
     } catch (e) {
-      console.warn('Coda non sincronizzata:', e);
+      $('retry-inbox').hidden=false;
     } finally {
-      inCorso = false;
+      inCorso=false;
+      if(repeat){repeat=false;setTimeout(sincronizza,250)}
       await aggiornaVista();
     }
   }
@@ -112,7 +122,7 @@ const BudgetCoda = (function () {
       .sort((a, b) => b.createdAt - a.createdAt);
     const banner = document.getElementById('coda-banner');
     if (banner) {
-      banner.textContent = voci.length === 1 ? '1 voce da processare' : voci.length + ' voci da processare';
+      banner.textContent = voci.length === 1 ? '1 voce da registrare' : voci.length + ' voci da registrare';
       banner.setAttribute('aria-label', banner.textContent + ', non ancora nei calcoli: apri «Da processare»');
       banner.classList.toggle('hidden', voci.length === 0);
     }
@@ -121,7 +131,7 @@ const BudgetCoda = (function () {
     lista.innerHTML = voci.length ? voci.map(v =>
       '<div class="coda-item"><div class="coda-testo">' +
       '<div>' + (escapeHtml(v.text) || (v.hasAudio ? '<em>Audio di ' + durata(v.audioSec) + '</em>' : '<em>Solo foto</em>')) + '</div>' +
-      '<div class="coda-meta">' + new Date(v.createdAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) +
+      '<div class="coda-meta">In coda · ancora da registrare · ' + new Date(v.createdAt).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' }) +
       (v.hasPhoto ? ' · con foto' : '') + (v.hasAudio && v.text ? ' · con audio' : '') + (v.locale ? ' · sul telefono, in attesa di connessione' : '') + '</div></div>' +
       '<button type="button" class="btn-small btn-danger" data-coda-id="' + escapeHtml(v.id) + '" aria-label="Elimina">&times;</button></div>'
     ).join('') : '<p class="empty-msg">Niente da processare.</p>';
@@ -168,6 +178,7 @@ const BudgetCoda = (function () {
 
   async function avviaAudio() {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') {
+      $('note-alt').hidden=false;
       showToast('Questo telefono non permette di registrare audio dall\'app.', true);
       return;
     }
@@ -175,9 +186,11 @@ const BudgetCoda = (function () {
     try {
       flusso = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
+      $('note-alt').hidden=false;
       showToast('Serve il permesso per il microfono.', true);
       return;
     }
+    try{
     const formato = formatoAudio();
     const opzioni = { audioBitsPerSecond: 32000 };
     if (formato) opzioni.mimeType = formato;
@@ -191,6 +204,7 @@ const BudgetCoda = (function () {
     registratore.ondataavailable = e => { if (e.data && e.data.size) pezzi.push(e.data); };
     registratore.onstop = () => salvaAudio(flusso);
     registratore.start();
+    }catch(error){registratore=null;flusso.getTracks().forEach(t=>t.stop());throw error}
     inizio = Date.now();
     const massimo = durata(AUDIO_MAX_SEC);
     statoAudio(true, 'Ferma e salva · 0:00 di ' + massimo);
@@ -211,7 +225,7 @@ const BudgetCoda = (function () {
     const sec = (Date.now() - inizio) / 1000;
     const tipo = (registratore && registratore.mimeType) || (pezzi[0] && pezzi[0].type) || 'audio/webm';
     registratore = null;
-    statoAudio(false, 'Detta una spesa');
+    statoAudio(false, 'Detta');
     if (scarta) { scarta = false; pezzi = []; showToast('Registrazione annullata'); return; }
     if (sec < 1 || !pezzi.length) { showToast('Audio troppo corto. Riprova.', true); return; }
     try {
@@ -236,6 +250,7 @@ const BudgetCoda = (function () {
   }
 
   async function elimina(id) {
+    if(inCorso){showToast('Invio in corso. Riprova tra poco.',true);return}
     if (!confirm('Vuoi eliminare questa voce?')) return;
     try {
       await togliLocale(id);
@@ -253,6 +268,9 @@ const BudgetCoda = (function () {
 
   function bind() {
     const apri = () => {
+      if(!$('add-modal').classList.contains('hidden'))closeAddModal();
+      $('note-alt').hidden=true;
+      $('toast').classList.remove('toast-visible');
       document.getElementById('coda-modal').classList.remove('hidden');
       aggiornaVista();
     };
@@ -260,7 +278,12 @@ const BudgetCoda = (function () {
     document.getElementById('coda-banner').addEventListener('click', apri);
     document.getElementById('coda-close').addEventListener('click', chiudi);
     document.getElementById('audio-btn').addEventListener('click', function () {
-      if (registratore) fermaAudio(); else avviaAudio();
+      $('note-alt').hidden=true;
+      if (registratore) fermaAudio();
+      else {
+        this.disabled=true;
+        avviaAudio().catch(()=>{showToast('Audio non disponibile.',true);$('note-alt').hidden=false}).finally(()=>this.disabled=false);
+      }
     });
     document.getElementById('audio-annulla').addEventListener('click', function () {
       if (!registratore) return;
@@ -272,27 +295,34 @@ const BudgetCoda = (function () {
       fotoScelta = null;
       document.getElementById('coda-foto-nome').textContent = '';
       if (!file) return;
+      const submit=$('coda-form').querySelector('button');
+      submit.disabled=true;
       try {
-        fotoScelta = await comprimi(file);
+        const photo=await comprimi(file);
+        if(e.target.files[0]!==file)return;
+        fotoScelta=photo;
         document.getElementById('coda-foto-nome').textContent = 'Foto pronta';
       } catch (err) {
         showToast('La foto non è leggibile.', true);
-      }
+      }finally{submit.disabled=false}
     });
     document.getElementById('coda-form').addEventListener('submit', async function (e) {
       e.preventDefault();
       const text = document.getElementById('coda-testo').value.trim();
       if (!text && !fotoScelta) { showToast('Scrivi una nota o aggiungi una foto.', true); return; }
+      const submit=e.target.querySelector('button');
+      if(submit.disabled)return;
+      submit.disabled=true;
       try {
         await salvaLocale({ id: nuovoId(), createdAt: Date.now(), text: text, photo: fotoScelta });
       } catch (err) {
         showToast('Voce non salvata. Riprova.', true);
         return;
-      }
+      }finally{submit.disabled=false}
       document.getElementById('coda-form').reset();
       document.getElementById('coda-foto-nome').textContent = '';
       fotoScelta = null;
-      showToast('Voce aggiunta alla coda');
+      $('coda-list').scrollIntoView({block:'nearest'});
       await aggiornaVista();
       sincronizza();
     });

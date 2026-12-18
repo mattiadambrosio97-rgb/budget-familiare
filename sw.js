@@ -1,90 +1,60 @@
-// Service Worker Budget Familiare.
-// - App shell (HTML/JS/CSS): network-first, fallback cache offline.
-// - SDK Firebase da gstatic (versionati, immutabili): cache-first, cosi' l'app
-//   parte anche offline (prima causa di "pagina bianca" senza rete).
-// - Endpoint dati Firebase (database/auth/identitytoolkit): sempre rete diretta,
-//   mai in cache (sono dati vivi, non asset).
-// Path relativi: l'app vive in sottocartella su GitHub Pages (/budget-familiare/).
-const CACHE_NAME = 'budget-v39';
-const ASSETS = ['./', './index.html', './app.js', './calcoli.js', './coda.js', './styles.css', './manifest.json', './icon.svg', './icon-180.png', './icon-192.png', './icon-512.png', './icon-maskable-512.png'];
-// SDK Firebase serviti da www.gstatic.com: URL versionati e immutabili.
-const FB_SDK = [
-  'https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js',
-  'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js',
-  'https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js'
-];
-
-self.addEventListener('install', e => {
-  // Precarica app shell + SDK Firebase nella cache della nuova versione, poi
-  // resta "waiting" finche' la pagina non manda SKIP_WAITING (clic su "Aggiorna").
-  // addAll degli asset locali e' obbligatorio (se fallisce, install fallisce);
-  // gli SDK si aggiungono best-effort per non bloccare l'install se gstatic e' giu'.
-  e.waitUntil(
-    caches.open(CACHE_NAME).then(c =>
-      // cache: 'reload' salta la cache HTTP del browser: senza, «Aggiorna» puo' salvare file vecchi fino a 10 minuti.
-      c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' }))).then(() => c.addAll(FB_SDK).catch(() => {}))
-    )
-  );
-});
-
-self.addEventListener('activate', e => {
-  e.waitUntil(
-    caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k))))
-      .then(() => self.clients.claim())
-  );
-});
-
-// La pagina chiede al SW in waiting di attivarsi subito (clic su "Aggiorna").
-self.addEventListener('message', e => {
-  if (e.data && e.data.type === 'SKIP_WAITING') self.skipWaiting();
-});
-
-// Host di DATI Firebase: mai in cache, sempre rete diretta. Nota: gstatic NON
-// e' qui dentro, perche' gli SDK vanno serviti dalla cache quando offline.
-function isFirebaseData(host) {
-  return host.includes('googleapis.com') ||
-         host.includes('firebaseio.com') ||
-         host.includes('firebasedatabase.app') ||
-         host.includes('firebaseapp.com') ||
-         host.includes('identitytoolkit') ||
-         host.includes('securetoken');
+// Cache della sola interfaccia in IndexedDB. La V1 svuota CacheStorage all'attivazione.
+const CACHE_NAME='budget2-shell-50';
+const root=self.registration.scope;
+const files=['index.html','app.js','calcoli.js','coda.js','styles.css','manifest.json','icon.svg','icon-180.png','icon-192.png','icon-512.png','icon-maskable-512.png'].map(f=>root+f);
+const sdk=['app','auth','database'].map(name=>'https://www.gstatic.com/firebasejs/10.12.2/firebase-'+name+'-compat.js');
+function openStore(){
+  return new Promise((ok,fail)=>{
+    const req=indexedDB.open('budget2-interface',1);
+    req.onupgradeneeded=()=>req.result.createObjectStore('files');
+    req.onsuccess=()=>ok(req.result);
+    req.onerror=()=>fail(req.error);
+  });
 }
-
-self.addEventListener('fetch', e => {
-  const url = new URL(e.request.url);
-
-  if (e.request.method !== 'GET') return;
-  if (isFirebaseData(url.hostname)) return; // dati vivi: rete diretta
-
-  // SDK Firebase da gstatic: cache-first (immutabili, versionati). Cosi' l'app
-  // si avvia offline. Se non in cache, vai in rete e salva per la prossima volta.
-  if (url.hostname.includes('gstatic.com')) {
-    e.respondWith(
-      caches.match(e.request).then(cached => cached || fetch(e.request).then(resp => {
-        if (resp && resp.ok) {
-          const clone = resp.clone();
-          caches.open(CACHE_NAME).then(c => c.put(e.request, clone)).catch(() => {});
-        }
-        return resp;
-      }).catch(() => cached))
-    );
-    return;
-  }
-
-  // App shell: network-first, aggiorna cache, fallback cache offline.
-  // no-cache: il browser chiede sempre al server se il file e' cambiato (risposta 304 leggera se uguale).
-  // Le navigazioni restano come sono: un redirect servito dal SW romperebbe l'apertura della pagina.
-  const req = url.origin === location.origin && e.request.mode !== 'navigate' ? new Request(e.request, { cache: 'no-cache' }) : e.request;
-  e.respondWith(
-    fetch(req)
-      .then(response => {
-        if (response && response.ok && response.type === 'basic') {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then(c => c.put(e.request, clone)).catch(() => {});
-        }
-        return response;
-      })
-      .catch(() => caches.match(e.request).then(r => r || caches.match('./index.html')))
-  );
+async function install(){
+  const entries=await Promise.all([...files,...sdk].map(async url=>{
+    const r=await fetch(url,{cache:'reload',credentials:'omit'});
+    if(!r.ok||r.redirected)throw Error('Asset non disponibile');
+    return [CACHE_NAME+url,await r.blob()];
+  }));
+  const db=await openStore();
+  await new Promise((ok,fail)=>{
+    const tx=db.transaction('files','readwrite');
+    for(const [key,data] of entries)tx.objectStore('files').put(data,key);
+    tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);
+  });
+  db.close();
+}
+async function activate(){
+  const db=await openStore();
+  await new Promise((ok,fail)=>{
+    const tx=db.transaction('files','readwrite'),s=tx.objectStore('files');
+    const req=s.getAllKeys();
+    req.onsuccess=()=>req.result.filter(k=>!k.startsWith(CACHE_NAME)).forEach(k=>s.delete(k));
+    tx.oncomplete=ok;tx.onabort=()=>fail(tx.error);
+  });
+  db.close();await self.clients.claim();
+}
+self.addEventListener('install',e=>e.waitUntil(install()));
+self.addEventListener('activate',e=>e.waitUntil(activate()));
+self.addEventListener('message',e=>{if(e.data?.type==='SKIP_WAITING')e.waitUntil(self.skipWaiting())});
+async function asset(url,request){
+  try{
+    const db=await openStore();
+    const blob=await new Promise((ok,fail)=>{
+      const req=db.transaction('files').objectStore('files').get(CACHE_NAME+url);
+      req.onsuccess=()=>ok(req.result);req.onerror=()=>fail(req.error);
+    });
+    db.close();
+    if(blob)return new Response(blob,{headers:{'Content-Type':blob.type,'X-Content-Type-Options':'nosniff'}});
+  }catch{}
+  return fetch(request);
+}
+self.addEventListener('fetch',e=>{
+  if(e.request.method!=='GET')return;
+  const u=new URL(e.request.url);
+  const url=u.origin+u.pathname===root?files[0]:u.href;
+  if(files.includes(url)||sdk.includes(url))e.respondWith(asset(url,e.request));
 });
+
+

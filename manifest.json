@@ -4,9 +4,9 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#f8fafc",
-  "theme_color": "#16a34a",
+  "orientation": "any",
+  "background_color": "#f7f5ef",
+  "theme_color": "#087632",
   "icons": [
     {
       "src": "icon.svg",
@@ -32,5 +32,6 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ]
+  ],
+  "id": "/budget-familiare/"
 }

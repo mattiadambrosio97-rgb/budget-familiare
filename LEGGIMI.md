@@ -2,6 +2,8 @@
 
 Indirizzo: https://mattiadambrosio97-rgb.github.io/budget-familiare/
 
+Dal 18/12/2026 questo indirizzo pubblica la stessa app di Budget 2 (repository `budget-familiare-v2`, https://mattiadambrosio97-rgb.github.io/budget-familiare-v2/), copiata dal suo commit 789c62a. Qui cambiano solo nome, `id` del manifest e indirizzo canonico, così le icone già installate restano valide. Ogni modifica all'app va fatta in Budget 2 e poi copiata qui. Le sezioni sotto descrivono ancora la versione precedente.
+
 ## Come si usa
 
 - **Il sistema**: portafoglio (Fineco più i contanti, esclusa la busta degli sfizi personali di Mattia) da 1.370 € al mese e cassaforte (Tinaba) per imposta, scadenze e risparmio. Il primo del mese un solo bonifico, calcolato da Claude, riporta il portafoglio a 1.370 €.
