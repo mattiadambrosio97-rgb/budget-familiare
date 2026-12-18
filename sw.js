@@ -1,5 +1,5 @@
 // Cache della sola interfaccia in IndexedDB. La V1 svuota CacheStorage all'attivazione.
-const CACHE_NAME='budget2-shell-50';
+const CACHE_NAME='budget2-shell-51';
 const root=self.registration.scope;
 const files=['index.html','app.js','calcoli.js','coda.js','styles.css','manifest.json','icon.svg','icon-180.png','icon-192.png','icon-512.png','icon-maskable-512.png'].map(f=>root+f);
 const sdk=['app','auth','database'].map(name=>'https://www.gstatic.com/firebasejs/10.12.2/firebase-'+name+'-compat.js');

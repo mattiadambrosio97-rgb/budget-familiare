@@ -1282,6 +1282,15 @@ function renderDiagnosi() {
     rigaSoldi('Dalla cassaforte',euro(d.cassaforte))
   ];
 
+  let cassa='';
+  if(d.cassa){
+    const k=d.cassa,f=k.fineMese;
+    const r=[rigaSoldi('Entrate regolari',euro(k.entrate))]
+      .concat(k.voci.map(v=>rigaSoldi(v.name,euro(v.amount),'indent')))
+      .concat([rigaSoldi('Speso in tutto','−'+euro(k.speso)),saldoRiga(f?'Cassa oggi':'Cassa del mese',k.saldo)]);
+    if(f) r.push(rigaSoldi('Fisse ancora da pagare','−'+euro(f.fisseDaUscire)),rigaSoldi('Budget ancora da spendere','−'+euro(f.budgetRestante)),saldoRiga('A fine mese, se spendi tutto',f.saldo));
+    cassa=riquadro('Cassa netta',righe(r)+'<p class="money-hint">Entrate di un mese normale, già nette di INPS e imposta; le royalties sono la media mensile, anche se arrivano ogni 3-4 mesi. Le spese sono tutte, fisse e cassaforte comprese'+(k.esclusi?', tranne '+euro(k.esclusi)+' di INPS e imposta, già tolti dalle entrate':'')+'.</p>');
+  }
   const categorie=d.categorie.filter(x=>x.budget>0).map(x=>
     saldoRiga(x.name,round2(x.budget-x.speso))+
     '<p class="limit-note">'+euro(x.speso)+' spesi su '+euro(x.budget)+'</p>');
@@ -1300,7 +1309,7 @@ function renderDiagnosi() {
   const now=d.mese===monthKey(new Date());
   const expected=now?[...due.inRitardo,...due.inArrivo]:d.entrateAttese;
   c.innerHTML=(before?riquadro('Prima dell’avvio','Il budget parte da '+nomeMese(avvio,true)+'.'):
-    riquadro('Speso in tutto · '+euro(d.totale),righe(totali)+avviso)+(breakdown?riquadro('Quota del totale speso',breakdown+(categorie.length?dettaglio('limiti','Quanto resta per categoria',righe(categorie)):'')):sezione('Quanto resta per categoria',categorie)))+
+    riquadro('Speso in tutto · '+euro(d.totale),righe(totali)+avviso)+cassa+(breakdown?riquadro('Quota del totale speso',breakdown+(categorie.length?dettaglio('limiti','Quanto resta per categoria',righe(categorie)):'')):sezione('Quanto resta per categoria',categorie)))+
     sezione('Entrate incassate',d.entrateArrivate.map(v=>rigaSoldi(fmtGiorno(v.day)+' · '+v.name,euro(v.lordo))))+
     '<div id="expected">'+riquadro((now?'Tutte le entrate attese':'Entrate attese del mese')+' · escluse dai saldi',expected.length?righe(expected.map(v=>{
       const date=v.expectedDate||v.day,late=date && date<todayISO();

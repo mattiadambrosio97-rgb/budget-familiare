@@ -219,3 +219,23 @@ test('crediti: rate a termine (TFR) si fermano al mese finale e restano a parte'
   assert.equal(crediti(d, '2027-06-01')[0].lordo, 3120);
   assert.equal(crediti(d, '2027-06-01')[0].aParte, true);
 });
+
+test('cassa netta: entrate regolari meno tutte le spese, INPS escluso, chiusura del mese', () => {
+  const s2 = Object.assign({}, settings, { entrateRegolari: [{ name: 'Manlio', amount: 1175 }, { name: 'AM Group', amount: 500 }, { name: 'Royalties', amount: 400 }] });
+  const scadenze = [{ id: 'sc-inps', name: 'INPS rata', amount: 1152.93 }, { id: 'sc-bollo', name: 'Bollo auto', amount: 174.39 }];
+  const d = base({ settings: s2, scadenze, movements: [
+    spesa('2026-12-05', 100), spesa('2026-12-06', 200, 'spesa-casa'), spesa('2026-12-07', 50, 'salute'),
+    spesa('2026-12-08', 1152.93, 'tasse', { scadenzaId: 'sc-inps' }), spesa('2026-12-09', 6, 'tasse'),
+    spesa('2026-12-25', 6.99, 'abbonamenti', { recurringId: 'r-netflix' })
+  ] });
+  const k = diagnosi(d, '2026-12', giorno(2026, 12, 18)).cassa;
+  assert.equal(k.entrate, 2075);
+  assert.equal(k.speso, 362.99);
+  assert.equal(k.esclusi, 1152.93);
+  assert.equal(k.saldo, 1712.01);
+  assert.equal(k.fineMese.fisseDaUscire, 70);
+  assert.equal(k.fineMese.budgetRestante, 300 + 300 + 120);
+  assert.equal(k.fineMese.saldo, 922.01);
+  assert.equal(diagnosi(d, '2026-11', giorno(2026, 12, 18)).cassa.fineMese, null);
+  assert.equal(diagnosi(base({}), '2026-12').cassa, null);
+});

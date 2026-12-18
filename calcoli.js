@@ -339,7 +339,41 @@
     };
   }
 
-  function diagnosi(data, mese) {
+  // Pagamenti di INPS e imposta: le entrate regolari sono già al netto, quindi la cassa non li conta.
+  function pagaTasseDelReddito(m, scadenze) {
+    if (m.category !== 'tasse' || !m.scadenzaId) return false;
+    const s = scadenze[m.scadenzaId];
+    return !!s && (s.daRiserva || /inps|imposta/i.test(s.name || ''));
+  }
+
+  // Cassa del mese: entrate regolari medie (settings.entrateRegolari, già nette) meno tutte
+  // le spese del mese, fisse e cassaforte comprese. Nel mese in corso stima anche la chiusura
+  // se si pagano le fisse rimaste e si spende tutto il budget variabile.
+  function cassaDelMese(data, mese, now) {
+    const settings = data.settings || {};
+    const voci = (settings.entrateRegolari || []).map(v => ({ name: v.name, amount: num(v.amount) })).filter(v => v.amount);
+    if (!voci.length) return null;
+    const scadenze = {};
+    for (const s of alive(data.scadenze)) scadenze[s.id] = s;
+    const delMese = spese(data).filter(m => monthOf(itemDay(m.date)) === mese);
+    const esclusi = delMese.filter(m => pagaTasseDelReddito(m, scadenze));
+    const entrate = somma(voci);
+    const speso = round(somma(delMese) - somma(esclusi));
+    const r = { entrate: entrate, voci: voci, speso: speso, esclusi: somma(esclusi), saldo: round(entrate - speso), fineMese: null };
+    const oggi = dayKey(now || new Date());
+    if (monthOf(oggi) === mese) {
+      const gr = gruppi(data);
+      const budgetRestante = round(Object.keys(gr).filter(id => gr[id] === 'variabile').reduce((a, id) => {
+        const b = budgetDi(settings, id);
+        return a + Math.max(b - somma(delMese.filter(m => m.category === id)), 0);
+      }, 0));
+      const fisseDaUscire = somma(fisseDelMese(data, mese).daUscire);
+      r.fineMese = { fisseDaUscire: fisseDaUscire, budgetRestante: budgetRestante, saldo: round(r.saldo - fisseDaUscire - budgetRestante) };
+    }
+    return r;
+  }
+
+  function diagnosi(data, mese, now) {
     const settings = data.settings || {};
     const gr = gruppi(data);
     const delMese = spese(data).filter(m => monthOf(itemDay(m.date)) === mese);
@@ -381,6 +415,7 @@
       perMetodo: Object.keys(perMetodo).map(k => ({ metodo: k, importo: round(perMetodo[k]) })).sort((a, b) => b.importo - a.importo),
       entrateArrivate: arrivate,
       entrateAttese: attese,
+      cassa: cassaDelMese(data, mese, now),
       giorniConSpese: giorniRegistrati.size
     };
   }
@@ -437,7 +472,7 @@ if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.m
     const api = module.exports;
     const adesso = q.now ? new Date(q.now) : new Date();
     let r;
-    if (q.azione === 'diagnosi') r = api.diagnosi(q.data, q.mese || api.dayKey(adesso).slice(0, 7));
+    if (q.azione === 'diagnosi') r = api.diagnosi(q.data, q.mese || api.dayKey(adesso).slice(0, 7), adesso);
     else if (q.azione === 'bonifico') r = api.bonificoInizioMese(q.data, q.saldo, q.mese || api.dayKey(adesso).slice(0, 7), adesso);
     else r = api.quadro(q.data, adesso);
     process.stdout.write(JSON.stringify(r));
