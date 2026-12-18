@@ -1288,7 +1288,7 @@ function renderDiagnosi() {
     const r=[rigaSoldi('Entrate regolari',euro(k.entrate))]
       .concat(k.voci.map(v=>rigaSoldi(v.name,euro(v.amount),'indent')))
       .concat([rigaSoldi('Speso in tutto','−'+euro(k.speso)),saldoRiga(f?'Cassa oggi':'Cassa del mese',k.saldo)]);
-    if(f) r.push(rigaSoldi('Fisse ancora da pagare','−'+euro(f.fisseDaUscire)),rigaSoldi('Budget ancora da spendere','−'+euro(f.budgetRestante)),saldoRiga('A fine mese, se spendi tutto',f.saldo));
+    if(f) r.push(rigaSoldi('Fisse ancora da pagare','−'+euro(f.fisseDaUscire)),rigaSoldi('Budget rimasto: spesa e casa, spese libere, benzina','−'+euro(f.budgetRestante)),saldoRiga('A fine mese, se paghi le fisse e usi tutto il budget rimasto',f.saldo));
     cassa=riquadro('Cassa netta',righe(r)+'<p class="money-hint">Entrate di un mese normale, già nette di INPS e imposta; le royalties sono la media mensile, anche se arrivano ogni 3-4 mesi. Le spese sono tutte, fisse e cassaforte comprese'+(k.esclusi?', tranne '+euro(k.esclusi)+' di INPS e imposta, già tolti dalle entrate':'')+'.</p>');
   }
   const categorie=d.categorie.filter(x=>x.budget>0).map(x=>
